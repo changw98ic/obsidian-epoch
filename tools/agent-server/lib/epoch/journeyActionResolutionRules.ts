@@ -146,9 +146,9 @@ export interface ResolveJourneyActionInput {
     readonly bound: boolean;
   }[];
   readonly participantTargetCount: number;
-  /** A routing failure supplied by the server Intent Agent boundary. */
+  /** A server-owned reason that deliberately settles the selected action as failed. */
   readonly forcedFailure?: {
-    readonly reason: "intent_not_supported";
+    readonly reason: "intent_not_supported" | "safe_recall";
     readonly preparationSteps: readonly string[];
   };
 }
@@ -337,6 +337,9 @@ export function resolveJourneyAction(input: ResolveJourneyActionInput): JourneyA
     deterministicVariance: 0,
   };
   if (input.forcedFailure) {
+    const summary = input.forcedFailure.reason === "safe_recall"
+      ? normalizedText(input.successOutcomeSummary, "身份已安全返回；本局主线任务未完成。")
+      : `服务器没有把这段自然语言匹配到当前可执行行动；本次只记录失败尝试，“${normalizedText(input.objectiveTitle, "该目标")}”未完成。`;
     return {
       ruleVersion: JOURNEY_ACTION_RESOLUTION_RULE_VERSION,
       authority: "server",
@@ -349,7 +352,7 @@ export function resolveJourneyAction(input: ResolveJourneyActionInput): JourneyA
       margin: 0,
       factors: zeroFactors,
       preparationSteps: input.forcedFailure.preparationSteps,
-      summary: `服务器没有把这段自然语言匹配到当前可执行行动；本次只记录失败尝试，“${normalizedText(input.objectiveTitle, "该目标")}”未完成。`,
+      summary,
     };
   }
   if (canonicalInput.objectiveKind === "choice") {

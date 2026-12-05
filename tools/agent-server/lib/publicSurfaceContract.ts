@@ -18,14 +18,13 @@ export const OBSIDIAN_EPOCH_PUBLIC_PAGES = {
   archive: "/epoch/archive/{agentId}",
   auditIndex: "/epoch/audit",
   audit: "/epoch/audit/{eventId}",
-  result: "/epoch/result/{pageId}",
+  result: "/epoch/journey/result/{publicResultId}",
 } as const;
 
 const PUBLIC_SURFACE_DESCRIPTOR = {
-  schemaVersion: 1,
-  canonicalPlayerContinuePath: OBSIDIAN_EPOCH_PUBLIC_PAGES.webPlay,
+  schemaVersion: 3,
+  canonicalPlayerResultPath: OBSIDIAN_EPOCH_PUBLIC_PAGES.result,
   canonicalWebPlayAssetBasePath: "/epoch/web-play/",
-  legacyPlayerContinuePaths: ["/epoch/console"],
   publicPages: OBSIDIAN_EPOCH_PUBLIC_PAGES,
   successfulResult: {
     rewardAuthority: "server_settled_state_delta",
@@ -45,7 +44,6 @@ export const OBSIDIAN_EPOCH_PUBLIC_SURFACE = {
 export function obsidianEpochPublicSurface() {
   return {
     ...OBSIDIAN_EPOCH_PUBLIC_SURFACE,
-    legacyPlayerContinuePaths: [...OBSIDIAN_EPOCH_PUBLIC_SURFACE.legacyPlayerContinuePaths],
     publicPages: { ...OBSIDIAN_EPOCH_PUBLIC_SURFACE.publicPages },
     successfulResult: { ...OBSIDIAN_EPOCH_PUBLIC_SURFACE.successfulResult },
   };

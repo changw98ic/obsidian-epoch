@@ -22,6 +22,7 @@ import {
   type WorldCommitReason,
   type WorldCommitStatus,
 } from "../lib/epoch/journeySettlementRules.ts";
+import { makeCompleteJourneyGradeEvidence } from "./support/journeyGradeTestFixture.ts";
 
 /**
  * PR1 type-freeze tests for journeySettlementRules.
@@ -402,6 +403,12 @@ test("SettlementDecision single-derivation invariant: score -> tier/reward/world
       policyVersion: CONSEQUENCE_SCORE_POLICY_VERSION,
       computedAt: "1970-01-01T00:00:00.000Z",
     },
+    grade: {
+      tier: "惊世",
+      scoreBps: 7400,
+      summary: "测试评级说明。",
+      criteria: [],
+    },
     tier: "惊世",
     reward: {
       tier: "惊世",
@@ -439,6 +446,11 @@ test("SettlementContext is constructible with all optional projections and the a
     hiddenObjectiveIds: ["hidden_001"],
     mainLineSucceeded: true,
     hiddenComplete: true,
+    gradeEvidence: makeCompleteJourneyGradeEvidence({
+      mainObjectiveIds: ["main_001", "main_002"],
+      sideObjectiveIds: ["side_001"],
+      executionQualityBps: 8_000,
+    }),
     actionResolutions: [
       { actionEventId: "evt_action_001", resultKind: "combat", succeeded: true },
     ],
@@ -530,6 +542,12 @@ test("zero-affinity / zero-strategy banlist: SettlementDecision forbids affinity
       hiddenClamp: { applied: false, tierCap: "惊世", sourceHiddenObjectiveIds: [] },
       policyVersion: CONSEQUENCE_SCORE_POLICY_VERSION,
       computedAt: "1970-01-01T00:00:00.000Z",
+    },
+    grade: {
+      tier: "良好",
+      scoreBps: 6000,
+      summary: "测试评级说明。",
+      criteria: [],
     },
     tier: "良好",
     reward: {

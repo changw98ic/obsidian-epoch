@@ -65,9 +65,12 @@ test("raw package install manifests stay synchronized with host config generator
       Object.keys(manifest.publicPages).sort(),
       Object.keys(OBSIDIAN_EPOCH_PUBLIC_PAGES).sort(),
     );
-    for (const page of ["webPlay", "directTrade", "partyRun"]) {
+    for (const page of ["webPlay", "directTrade", "partyRun", "continuation"]) {
       assert.equal(typeof manifest.publicPages[page], "string", `missing public page ${page}`);
     }
+    assert.equal(manifest.publicPages.continuation, "/epoch/continue/{continuationId}");
+    assert.equal(manifest.publicSurface.canonicalPlayerContinuePath, "/epoch/continue/{continuationId}");
+    assert.ok(manifest.tools.includes("obsidian_epoch.resume_journey"));
     assert.ok(manifest.hostSupport.hosts.every(
       (entry: { readonly status?: string }) => entry.status === "config_provided",
     ));
@@ -259,7 +262,11 @@ async function loadRuntimeHelpers() {
     createSequentialEpochIdFactory: (seed: string) => unknown;
   };
   const httpServer = await import(agentServerModule("httpServer")) as {
-    createAgentHttpServer: (options: { readonly runtime: unknown; readonly mcpBearerToken?: string }) => {
+    createAgentHttpServer: (options: {
+      readonly runtime: unknown;
+      readonly mcpBearerToken?: string;
+      readonly journeyContinuationService?: unknown;
+    }) => {
       listen: (port: number, host: string, callback: () => void) => void;
       address: () => { readonly port: number } | null;
       close: (callback: (error?: Error) => void) => void;
@@ -271,10 +278,16 @@ async function loadRuntimeHelpers() {
       listTools: () => Array<{ readonly name: string }>;
     };
   };
+  const continuation = await import(agentServerModule("epoch/journeyContinuationSession")) as {
+    createInMemoryJourneyContinuationStore: () => unknown;
+    createJourneyContinuationService: (options: Record<string, unknown>) => unknown;
+  };
   return {
     createSequentialEpochIdFactory: protocol.createSequentialEpochIdFactory,
     createAgentHttpServer: httpServer.createAgentHttpServer,
     createAgentWorldMcpRuntime: mcpTools.createAgentWorldMcpRuntime,
+    createInMemoryJourneyContinuationStore: continuation.createInMemoryJourneyContinuationStore,
+    createJourneyContinuationService: continuation.createJourneyContinuationService,
   };
 }
 
@@ -613,6 +626,10 @@ test("Obsidian Epoch downloadable package contains skill and plugin manifests", 
   assert.equal(skillManifest.publicPages.directTrade, "/epoch/direct-trade/{tradeId}");
   assert.equal(rootManifest.publicPages.partyRun, "/epoch/party-run/{partyRunId}");
   assert.equal(skillManifest.publicPages.partyRun, "/epoch/party-run/{partyRunId}");
+  assert.equal(rootManifest.publicPages.continuation, "/epoch/continue/{continuationId}");
+  assert.equal(skillManifest.publicPages.continuation, "/epoch/continue/{continuationId}");
+  assert.equal(rootManifest.publicSurface.canonicalPlayerContinuePath, "/epoch/continue/{continuationId}");
+  assert.ok(rootManifest.tools.includes("obsidian_epoch.resume_journey"));
   assert.deepEqual(rootManifest.hostSupport, skillManifest.hostSupport);
   assert.equal(rootManifest.hostSupport.hosts[0].status, "config_provided");
   assert.equal(rootManifest.hostSupport.transportSmoke.status, "verified");
@@ -1326,6 +1343,8 @@ test("Obsidian Epoch downloadable package contains skill and plugin manifests", 
   assert.deepEqual(skillManifest.hostInstall, rootManifest.hostInstall);
   const packagedSkill = entries.get("obsidian-epoch/SKILL.md")?.toString("utf8") || "";
   assert.match(packagedSkill, /references\/host-install\.md/);
+  assert.match(packagedSkill, /\/epoch\/continue\/:id[\s\S]*obsidian_epoch\.resume_journey[\s\S]*resumeContext[\s\S]*obsidian_epoch\.agent_briefing[\s\S]*obsidian_epoch\.prepare_journey/);
+  assert.match(packagedSkill, /player-facing prose[\s\S]*Never print an internal tool name[\s\S]*player token/);
   assert.match(packagedSkill, /payload\.receipt\.channelClass[\s\S]*payload\.receipt\.deliveryTrust[\s\S]*payload\.receipt\.playMode[\s\S]*payload\.receipt\.trustTier/);
   assert.match(packagedSkill, /idempotencyKey[\s\S]*exact same command payload/);
   assert.match(packagedSkill, /aggregateId[\s\S]*direct trade[\s\S]*tradeId/);
@@ -1411,7 +1430,9 @@ test("Obsidian Epoch downloadable package contains skill and plugin manifests", 
   assert.match(protocolReference, /resolve_turn[\s\S]*channelClass[\s\S]*envelopeId[\s\S]*turnCardId[\s\S]*sequence[\s\S]*actionOptionId/);
   assert.match(protocolReference, /`resolve_turn` response declares[\s\S]*signedEnvelope[\s\S]*contentHash[\s\S]*signature/);
   assert.match(protocolReference, /Each hosted action response[\s\S]*signedEnvelope[\s\S]*contentHash[\s\S]*signature/);
-  assert.match(entries.get("obsidian-epoch/references/one-turn-playbook.md")?.toString("utf8") || "", /turn_card[\s\S]*resolve_turn[\s\S]*create_result_page/);
+  const oneTurnPlaybook = entries.get("obsidian-epoch/references/one-turn-playbook.md")?.toString("utf8") || "";
+  assert.match(oneTurnPlaybook, /\/epoch\/continue\/:id[\s\S]*obsidian_epoch\.resume_journey[\s\S]*resumeContext[\s\S]*obsidian_epoch\.agent_briefing/);
+  assert.match(oneTurnPlaybook, /turn_card[\s\S]*resolve_turn[\s\S]*create_result_page/);
   assert.match(entries.get("obsidian-epoch/references/smoke-playbook.md")?.toString("utf8") || "", /identity[\s\S]*turn_card[\s\S]*resolve_turn[\s\S]*create_result_page[\s\S]*\/epoch\/agent/);
   assert.match(entries.get("obsidian-epoch/references/web-llm-bridge-playbook.md")?.toString("utf8") || "", /web_bridge_turn[\s\S]*copyPrompt[\s\S]*actionOptionId[\s\S]*submit_web_bridge_action[\s\S]*create_result_page/);
 });
@@ -1529,13 +1550,28 @@ test("Obsidian Epoch downloadable package runs its bundled MCP proxy from the ex
   const {
     createAgentHttpServer,
     createAgentWorldMcpRuntime,
+    createInMemoryJourneyContinuationStore,
+    createJourneyContinuationService,
     createSequentialEpochIdFactory,
   } = await loadRuntimeHelpers();
   let realNow = "2026-07-12T00:00:00.000Z";
   let worldNow = "2026-01-01T08:00:00.000Z";
+  let continuationSequence = 0;
+  const journeyContinuationService = createJourneyContinuationService({
+    store: createInMemoryJourneyContinuationStore(),
+    signingKey: {
+      keyId: "package-proxy-continuation-v1",
+      secret: "package-proxy-continuation-signing-key-0123456789",
+    },
+    now: () => realNow,
+    publicIdFactory: () => `continue_package_proxy_${String(++continuationSequence).padStart(24, "0")}`,
+    claimIdFactory: () => `claim_package_proxy_${String(continuationSequence).padStart(24, "0")}`,
+  });
   const backing = createAgentWorldMcpRuntime({
+    journeyContinuationService,
     epoch: {
       idFactory: createSequentialEpochIdFactory("package_proxy"),
+      journeyContinuationService,
     },
     journey: {
       now: () => realNow,
@@ -1545,6 +1581,7 @@ test("Obsidian Epoch downloadable package runs its bundled MCP proxy from the ex
   const bearerToken = "package-proxy-mcp-token-at-least-32-characters";
   const server = createAgentHttpServer({
     runtime: backing.runtime,
+    journeyContinuationService,
     mcpBearerToken: bearerToken,
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -1693,6 +1730,7 @@ test("Obsidian Epoch downloadable package runs its bundled MCP proxy from the ex
       name: "obsidian_epoch.journey_status",
       arguments: { journeyId: prepared.journey.journeyId, recoveryCode: registration.recoveryCode },
     }, childOutput);
+    assert.ok(statusCall.result, `${statusCall.error?.message || "journey_status_failed"}\n${childOutput()}`);
     const status = JSON.parse(statusCall.result.content[0].text);
     assert.equal(status.journey.status, "settled");
     assert.ok(status.episodes.length >= 3);
@@ -1703,8 +1741,11 @@ test("Obsidian Epoch downloadable package runs its bundled MCP proxy from the ex
     const publicResult = await fetch(`${baseUrl}${status.finalVerification.page.urlPath}`);
     assert.equal(publicResult.status, 200);
     const publicResultHtml = await publicResult.text();
-    assert.match(publicResultHtml, /这是一份面向玩家的完整故事/);
-    assert.match(publicResultHtml, /完整故事报告/);
+    assert.match(publicResultHtml, /黑曜纪元 · Journey 结算/);
+    assert.match(publicResultHtml, /选择与因果/);
+    assert.match(publicResultHtml, /完整结算/);
+    assert.match(publicResultHtml, /复制续局信息/);
+    assert.doesNotMatch(publicResultHtml, /继续当前身份|带着本局结论继续|\?continuation=/);
     assert.doesNotMatch(publicResultHtml, /从旅途中寄来|历程时间线/);
   } finally {
     unauthenticatedLines.close();

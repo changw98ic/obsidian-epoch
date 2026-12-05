@@ -23,6 +23,7 @@ const composeEnv: NodeJS.ProcessEnv = {
   AGENT_EPOCH_CONSOLE_MEDIA_BASE_URL: "https://cdn.example.test/obsidian-epoch/assets/media",
   AGENT_SERVER_OPERATOR_KEY_FILE: "/tmp/operator-key.txt",
   AGENT_SERVER_MCP_BEARER_TOKEN_FILE: "/tmp/mcp-bearer-token.txt",
+  AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_FILE: "/tmp/journey-continuation-signing-key.txt",
   AGENT_SERVER_REGISTRATION_SECRET_FILE: "/tmp/registration-secret.txt",
   AGENT_SERVER_REGISTRATION_ACTOR_HASH_SECRET_FILE: "/tmp/actor-hash-secret.txt",
   AGENT_SERVER_REGISTRATION_TRUST_PROXY_HOPS: "1",
@@ -92,6 +93,7 @@ test("compose renders constrained application, operations, and Caddy services", 
   for (const inlineSecret of [
     "AGENT_SERVER_OPERATOR_KEY",
     "AGENT_SERVER_MCP_BEARER_TOKEN",
+    "AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY",
     "AGENT_SERVER_REGISTRATION_SECRET",
     "AGENT_SERVER_REGISTRATION_ACTOR_HASH_SECRET",
     "AGENT_PACKAGE_SIGNING_PRIVATE_KEY_PEM",
@@ -104,6 +106,10 @@ test("compose renders constrained application, operations, and Caddy services", 
     assert.equal(environment[inlineSecret], undefined);
   }
   assert.equal(environment.AGENT_SERVER_OPERATOR_KEY_FILE, "/run/secrets/obsidian_epoch_operator_key");
+  assert.equal(environment.AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_FILE,
+    "/run/secrets/obsidian_epoch_journey_continuation_signing_key");
+  assert.ok((app.secrets as readonly { readonly target: string }[]).some((secret) =>
+    secret.target === "obsidian_epoch_journey_continuation_signing_key"));
   assert.equal(environment.AGENT_PACKAGE_SIGNING_PRIVATE_KEY_PEM_FILE, "/run/secrets/obsidian_epoch_package_signing_private_key");
   assert.equal(environment.AGENT_RUNTIME_ACTION_SIGNING_PRIVATE_KEY_PEM_FILE,
     "/run/secrets/obsidian_epoch_runtime_action_signing_private_key");

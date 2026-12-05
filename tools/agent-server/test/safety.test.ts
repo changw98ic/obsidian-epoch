@@ -15,6 +15,7 @@ test("persistence redaction removes owner, operator, and bearer credentials", ()
       localSecret: "local_secret_1234567890",
       operatorKey: "operator-key-at-least-32-characters",
       authorization: "Bearer opaque-player-token-at-least-32-characters",
+      resumeContext: "jcs1.private-payload.private-signature",
     },
     body: "safe public text",
   };
@@ -22,7 +23,7 @@ test("persistence redaction removes owner, operator, and bearer credentials", ()
   const redacted = redactApiKeys(source) as Record<string, unknown>;
   const serialized = JSON.stringify(redacted);
   assert.equal(redacted.recoveryCode, "[REDACTED_SECRET]");
-  assert.doesNotMatch(serialized, /local_secret_1234567890|operator-key|opaque-player-token|eyJleHBsb3Jlcklk/);
+  assert.doesNotMatch(serialized, /local_secret_1234567890|operator-key|opaque-player-token|private-payload|eyJleHBsb3Jlcklk/);
   assert.match(serialized, /safe public text/);
 });
 

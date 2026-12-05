@@ -46,6 +46,32 @@ test("Intent Agent maps natural language to an existing server option", () => {
   assert.equal(publicMatch.optionLabel, "观察现场");
 });
 
+test("observation intent matches upgraded task wording", () => {
+  const upgradedOptions: readonly IntentActionOptionCandidate[] = [
+    {
+      actionOptionId: "option_primary",
+      optionKey: "map_region_gray_harbor_prepare_primary",
+      label: "向现场负责人问清灰港民务账房的紧急委托的险情",
+      intent: "先弄清最要紧的人、物和危险，再决定从哪里下手。",
+      risk: "low",
+      explanation: "记录可核验线索",
+    },
+    {
+      actionOptionId: "option_alternate",
+      optionKey: "map_region_gray_harbor_prepare_alternate",
+      label: "亲自查看灰港民务账房的紧急委托最危险的环节",
+      intent: "先看清风险落在哪里，不急着碰还没准备好的部分。",
+      risk: "low",
+      explanation: "记录可核验线索",
+    },
+  ];
+  const intent = interpretActionIntent("我先观察灰港入口，记录现场线索，不要冒险。");
+  const match = matchActionIntent(intent, upgradedOptions);
+
+  assert.equal(match.status, "matched");
+  assert.equal(match.actionOptionId, "option_alternate");
+});
+
 test("unmatched intent is preserved as a failed attempt with server preparation steps", () => {
   const intent = interpretActionIntent("我想凭空召唤一支军队，立刻改写整个战局。");
   const match = matchActionIntent(intent, options);

@@ -39,7 +39,7 @@ function startJourney(regionInfo: Record<string, unknown>) {
   });
 }
 
-test("Journey scene titles use organization displayName and public region labels", () => {
+test("Journey scene titles keep the named catalog task instead of injecting an unrelated organization", () => {
   const started = startJourney({
     organizations: [{
       organizationId: "epoch_organization_region_gray_harbor_civic_ledger",
@@ -48,7 +48,10 @@ test("Journey scene titles use organization displayName and public region labels
   });
 
   assert.ok(started.scenePlan.episodes.length > 0);
-  assert.ok(started.scenePlan.episodes.some((episode) => episode.title.includes("灰港民务账房")));
+  assert.ok(started.scenePlan.episodes.some((episode) => episode.title.includes("灰港北仓")));
+  assert.ok(started.scenePlan.episodes.some((episode) =>
+    episode.worldObjectRefs.some((ref) => ref.label === "夜班书记珂岚")));
+  assert.doesNotMatch(JSON.stringify(started.scenePlan.episodes), /epoch_organization_region_gray_harbor_civic_ledger/u);
   for (const episode of started.scenePlan.episodes) {
     assert.doesNotMatch(episode.title, /epoch_organization|region_gray_harbor/);
     const region = episode.worldObjectRefs.find((ref) => ref.type === "region");
@@ -66,7 +69,7 @@ test("Gray Harbor journey uses concrete public world labels instead of internal 
   assert.equal(started.scenePlan.episodes[0]?.title, "到达：灰港");
   assert.ok(started.scenePlan.episodes
     .filter((episode) => episode.phase === "main")
-    .some((episode) => /灰港民务(?:账房|所)/u.test(episode.title)));
+    .some((episode) => /灰港北仓|失踪药箱|伪造出库/u.test(episode.title)));
   assert.equal(started.scenePlan.episodes.at(-1)?.title, "返程：灰港");
   assert.doesNotMatch(JSON.stringify(started.scenePlan.episodes.map((episode) => episode.title)), /region_gray_harbor/);
 });

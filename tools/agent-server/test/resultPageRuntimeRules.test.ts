@@ -29,12 +29,14 @@ import {
   stableResultPageJson,
 } from "../lib/epoch/resultPageRuntimeRules.ts";
 import { sha256Hex } from "../lib/epoch/runtimeAuth.ts";
+import type { PlayerJourneyView } from "../lib/epoch/playerJourneyView.ts";
 import {
   type EpochResultPageDeletionSummary,
   type EpochResultPagePayload,
   type EpochResultPageReceipt,
   type EpochSharedResultPage,
 } from "../lib/epoch/runtime.ts";
+import { journeyResultMaxFixture } from "./fixtures/journeyResultMaxFixture.ts";
 
 function receipt(overrides: Partial<EpochResultPageReceipt> = {}): EpochResultPageReceipt {
   return {
@@ -155,19 +157,12 @@ test("result page runtime rules build create revoke and delete page records", ()
   assert.equal(active.urlPath, "/epoch/result/epoch_page_1?shareToken=share_token&shareVersion=1");
   assert.equal(active.shareTokenHash, resultPageShareTokenHash("share_token"));
 
+  const settledJourney = journeyResultMaxFixture.view as PlayerJourneyView;
   const settledJourneyPage = resultPageActiveRecord({
     request: { idempotencyKey: "settled-journey-page", actorExplorerId: "actor_explorer" },
     payload: {
       ...resultPayload,
-      journey: {
-        journeyId: "journey_1",
-        correlationId: "journey:journey_1",
-        status: "settled",
-        objective: "带回一年经历",
-        regionId: "region_gray_harbor",
-        episodes: [],
-        canonicalEventIds: [],
-      },
+      journey: settledJourney,
     },
     pageId: "epoch_page_journey_final",
     shareToken: "journey_share_token",

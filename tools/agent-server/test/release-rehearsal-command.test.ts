@@ -116,6 +116,7 @@ test("release rehearsal command proves install backup restore and recovery evide
       AGENT_SERVER_STORE: "sqlite",
       AGENT_SERVER_SQLITE_PATH: sqlitePath,
       AGENT_SERVER_OPERATOR_KEY: operatorKey,
+      AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY: "release-rehearsal-continuation-key-0123456789",
     },
   });
   const outputChunks: Buffer[] = [];

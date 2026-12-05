@@ -190,7 +190,7 @@ const HIGH_IMPACT_EVENT_TYPES = new Set<EpochEventType>([
   "region_monument_built",
 ]);
 
-const AUDIT_REDACTED_KEYS = /api.?key|secret|token|signature|visibleText|transcript|private/i;
+const AUDIT_REDACTED_KEYS = /api.?key|secret|token|signature|visibleText|transcript|private|resume.?context|continuation.?id/i;
 
 function recordValue(value: unknown): AnyRecord {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value) ? value as AnyRecord : {};

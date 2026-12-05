@@ -121,6 +121,9 @@ test("public deployment config ships Docker, Compose, env example, and operator 
   assert.match(compose, /\$\{AGENT_SERVER_MCP_BEARER_TOKEN_FILE:\?set path to MCP bearer token file\}/);
   assert.match(compose, /AGENT_SERVER_MCP_PLAYER_TOKEN_JSONL_PATH/);
   assert.match(compose, /AGENT_SERVER_MCP_PLAYER_TOKEN_TTL_SECONDS/);
+  assert.match(compose, /AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_FILE: \/run\/secrets\/obsidian_epoch_journey_continuation_signing_key/);
+  assert.match(compose, /\$\{AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_FILE:\?set path to journey continuation signing key file\}/);
+  assert.match(compose, /target: obsidian_epoch_journey_continuation_signing_key\s+uid: "65532"\s+gid: "65532"\s+mode: 0400/);
   assert.match(compose, /AGENT_SERVER_EMBEDDING_API_KEY_FILE: \/run\/secrets\/obsidian_epoch_embedding_api_key/);
   assert.match(compose, /AGENT_SERVER_EMBEDDING_MODEL: \$\{AGENT_SERVER_EMBEDDING_MODEL:-text-embedding-qwen3-embedding-8b\}/);
   assert.match(compose, /AGENT_SERVER_EMBEDDING_VERIFICATION_INTERVAL_MS: \$\{AGENT_SERVER_EMBEDDING_VERIFICATION_INTERVAL_MS:-3600000\}/);
@@ -170,6 +173,8 @@ test("public deployment config ships Docker, Compose, env example, and operator 
   assert.match(envExample, /AGENT_PUBLIC_HOST=your-domain\.example/);
   assert.match(envExample, /AGENT_SERVER_ALLOWED_ORIGINS=https:\/\/your-domain\.example/);
   assert.match(envExample, /AGENT_SERVER_SQLITE_PATH=\/data\/agent-world\.sqlite/);
+  assert.match(envExample, /AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_FILE=\/etc\/obsidian-epoch\/journey-continuation-signing-key\.txt/);
+  assert.match(envExample, /AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_ID=/);
   assert.match(envExample, /AGENT_SERVER_BACKUP_DIR=\/backups/);
   assert.match(envExample, /AGENT_SERVER_BACKUP_KEEP_LAST=14/);
   assert.match(envExample, /AGENT_EPOCH_CONSOLE_MEDIA_BASE_URL=https:\/\/cdn\.your-domain\.example\/obsidian-epoch\/assets\/media/);
@@ -219,6 +224,7 @@ test("public deployment config ships Docker, Compose, env example, and operator 
   assert.match(readme, /AGENT_EPOCH_CONSOLE_MEDIA_BASE_URL/);
   assert.match(readme, /AGENT_PUBLIC_SERVER_BASE/);
   assert.match(readme, /AGENT_WORLD_MCP_TOKEN/);
+  assert.match(readme, /AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_FILE/);
   assert.match(readme, /AGENT_SERVER_EMBEDDING_API_KEY_FILE/);
   assert.match(readme, /http:\/\/192\.168\.1\.7:1235/);
   assert.match(readme, /text-embedding-qwen3-embedding-8b/);

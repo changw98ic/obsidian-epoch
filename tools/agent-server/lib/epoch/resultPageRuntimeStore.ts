@@ -11,6 +11,10 @@ import type { EpochEvent } from "./events.ts";
 import type { JourneyHiddenTaskSealResolver } from "./journeyGeneratedTaskRules.ts";
 import { createEpochResultPageReadModel } from "./resultPageReadModel.ts";
 import { assertEpochResultPagePayload } from "./resultPagePayloadRules.ts";
+import type {
+  JourneyContinuationService,
+  PreparedJourneyContinuation,
+} from "./journeyContinuationSession.ts";
 import {
   resultPageAccessResult,
   resultPageActiveRecord,
@@ -36,6 +40,7 @@ interface StoredResultPagePublishToken {
   readonly token: string;
   readonly requestHash: string;
   readonly payload: EpochResultPagePayload;
+  readonly preparedContinuation?: PreparedJourneyContinuation;
   consumed: boolean;
 }
 
@@ -51,8 +56,13 @@ export interface ResultPageRuntimeStore {
   readonly createFromPayload: (
     input: AnyRecord,
     payload: EpochResultPagePayload,
+    preparedContinuation?: PreparedJourneyContinuation,
   ) => CreateEpochResultPageResult;
-  readonly issuePublishToken: (input: AnyRecord, payload: EpochResultPagePayload) => string;
+  readonly issuePublishToken: (
+    input: AnyRecord,
+    payload: EpochResultPagePayload,
+    preparedContinuation?: PreparedJourneyContinuation,
+  ) => string;
   readonly createFromPublishToken: (input: AnyRecord) => CreateEpochResultPageResult;
   readonly getPublic: (input?: AnyRecord) => EpochResultPageAccessResult;
   readonly revoke: (input?: AnyRecord) => CreateEpochResultPageResult;
@@ -69,6 +79,7 @@ export interface ResultPageRuntimeStoreOptions {
   readonly assertCreateAllowed?: (input: AnyRecord) => void;
   readonly canonicalEpochEvents?: () => readonly EpochEvent[];
   readonly resolveJourneyHiddenTaskSeal?: JourneyHiddenTaskSealResolver;
+  readonly journeyContinuationService?: Pick<JourneyContinuationService, "createPreparedSession">;
 }
 
 function issueResultPagePublishTokenValue() {
@@ -128,7 +139,6 @@ export function createResultPageRuntimeStore(options: ResultPageRuntimeStoreOpti
     assertEpochResultPagePayload(
       page.payload,
       options.canonicalEpochEvents?.() || [],
-      options.resolveJourneyHiddenTaskSeal,
     );
     if (stableResultPageJson(page.publicSafeSummary) !== stableResultPageJson(page.payload.publicSafeSummary)) {
       throw new Error("result_page_revision_invalid");
@@ -325,7 +335,11 @@ export function createResultPageRuntimeStore(options: ResultPageRuntimeStoreOpti
     return { page, duplicate: true };
   }
 
-  function createFromPayload(input: AnyRecord, payload: EpochResultPagePayload): CreateEpochResultPageResult {
+  function createFromPayload(
+    input: AnyRecord,
+    payload: EpochResultPagePayload,
+    preparedContinuation?: PreparedJourneyContinuation,
+  ): CreateEpochResultPageResult {
     const existingPage = existingResultPageForInput(input);
     if (existingPage) return existingPage;
     const idempotencyKey = resultPageCreateIdempotencyKey(input);
@@ -341,17 +355,47 @@ export function createResultPageRuntimeStore(options: ResultPageRuntimeStoreOpti
       shareToken: issueResultPageShareToken(),
       createdAt,
     });
+    // Validate every public field and receipt before committing either side
+    // of the page/session pair.
+    assertPage(page);
+    if (payload.journey) {
+      const service = options.journeyContinuationService;
+      const descriptor = payload.journey.continuation;
+      if (!service || !preparedContinuation
+        || preparedContinuation.continuationId !== descriptor.publicId
+        || preparedContinuation.journeyId !== payload.journey.journeyId
+        || preparedContinuation.agentId !== payload.progress.identity?.agentId
+        || preparedContinuation.ownerExplorerId !== payload.progress.identity?.explorerId
+        || preparedContinuation.identityName !== payload.journey.identity.displayName
+        || preparedContinuation.previousSummary !== payload.journey.outcome.summary
+        || preparedContinuation.expiresAt !== descriptor.expiresAt
+        || stableResultPageJson(preparedContinuation.nextAction)
+          !== stableResultPageJson(payload.journey.nextAction)) {
+        throw new Error("result_page_journey_continuation_invalid");
+      }
+      service.createPreparedSession(preparedContinuation, pageId);
+    } else if (preparedContinuation) {
+      throw new Error("result_page_journey_continuation_unexpected");
+    }
     resultPages.set(pageId, page);
     resultPageIdempotency.set(idempotencyKey, page);
     return { page };
   }
 
-  function issuePublishToken(input: AnyRecord, payload: EpochResultPagePayload) {
+  function issuePublishToken(
+    input: AnyRecord,
+    payload: EpochResultPagePayload,
+    preparedContinuation?: PreparedJourneyContinuation,
+  ) {
+    if (Boolean(payload.journey) !== Boolean(preparedContinuation)) {
+      throw new Error("result_page_journey_continuation_invalid");
+    }
     const token = issueResultPagePublishTokenValue();
     resultPagePublishTokens.set(token, {
       token,
       requestHash: resultPageRequestHash(input),
       payload,
+      ...(preparedContinuation ? { preparedContinuation } : {}),
       consumed: false,
     });
     return token;
@@ -428,7 +472,7 @@ export function createResultPageRuntimeStore(options: ResultPageRuntimeStoreOpti
     return { page: deleted };
   }
 
-  function consumePublishToken(input: AnyRecord): EpochResultPagePayload {
+  function publishTokenForInput(input: AnyRecord): StoredResultPagePublishToken {
     const token = typeof input.publishToken === "string" ? input.publishToken.trim() : "";
     if (!token) throw new Error("result_page_publish_token_required");
     const stored = resultPagePublishTokens.get(token);
@@ -440,8 +484,7 @@ export function createResultPageRuntimeStore(options: ResultPageRuntimeStoreOpti
     const ownerExplorerId = resultPagePayloadOwnerExplorerId(stored.payload);
     if (!ownerExplorerId) throw new Error("result_page_owner_not_found");
     options.assertExplorerAuth(input, ownerExplorerId);
-    stored.consumed = true;
-    return stored.payload;
+    return stored;
   }
 
   return {
@@ -457,7 +500,10 @@ export function createResultPageRuntimeStore(options: ResultPageRuntimeStoreOpti
         return existingPage;
       }
       options.assertCreateAllowed?.(input);
-      return createFromPayload(input, consumePublishToken(input));
+      const stored = publishTokenForInput(input);
+      const result = createFromPayload(input, stored.payload, stored.preparedContinuation);
+      stored.consumed = true;
+      return result;
     },
     getPublic: (input: AnyRecord = {}) => {
       const pageId = String(input.pageId || "");

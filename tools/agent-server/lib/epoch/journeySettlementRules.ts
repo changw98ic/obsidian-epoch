@@ -87,13 +87,63 @@ export type SelfLossSourceKind =
   | "lifetime_adjusted_event";
 
 /**
- * Final settlement tier assigned at the single derivation point. The tier is
- * derived from {@link ConsequenceBreakdown.totalBps} after applying the
- * {@link HiddenClamp}; it is never re-derived downstream.
+ * Final settlement tier assigned at the single Journey-grade derivation
+ * point. It is never re-derived downstream.
  *
  * `完美` is not a canonical tier and is rejected upstream.
  */
 export type SettlementTier = "未及格" | "及格" | "良好" | "优秀" | "惊世";
+
+export interface JourneyGradeObjectiveEvidence {
+  readonly objectiveId: string;
+  readonly kind: "main" | "unlocked_main" | "side";
+  readonly applicable: boolean;
+  readonly completed: boolean;
+  readonly evidenceRefs: readonly string[];
+}
+
+export interface JourneyGradeActionEvidence {
+  readonly actionId: string;
+  readonly risk: "low" | "medium" | "high";
+  readonly succeeded: boolean;
+  readonly exceptionalSuccess: boolean;
+  readonly evidenceRefs: readonly string[];
+}
+
+export interface JourneyGradeEvidence {
+  /** Server-computed execution quality shown in the public grade criteria. */
+  readonly executionQualityBps: number;
+  readonly objectives: readonly JourneyGradeObjectiveEvidence[];
+  readonly actions: readonly JourneyGradeActionEvidence[];
+  readonly majorWorldImpact?: {
+    readonly achieved: boolean;
+    readonly evidenceRefs: readonly string[];
+  };
+}
+
+export interface JourneyGradeInput extends JourneyGradeEvidence {
+  readonly scoreBps: number;
+  readonly persistedTiers?: {
+    readonly settlement?: SettlementTier;
+    readonly worldCommit?: SettlementTier;
+    readonly historicalResult?: SettlementTier;
+  };
+}
+
+export interface JourneyGradeCriterion {
+  readonly key: string;
+  readonly label: string;
+  readonly achieved: string;
+  readonly requirement: string;
+  readonly evidenceRefs: readonly string[];
+}
+
+export interface JourneyGradeDecision {
+  readonly tier: SettlementTier;
+  readonly scoreBps: number;
+  readonly summary: string;
+  readonly criteria: readonly JourneyGradeCriterion[];
+}
 
 /**
  * Reason a {@link HiddenClamp} was applied. A journey whose main line did not
@@ -270,7 +320,7 @@ export interface RewardModifier {
   readonly modifierBps: number;
   /** Multiplier in bps, clamped to `[5000, 15000]` (`[0.5x, 1.5x]`). */
   readonly multiplierBps: number;
-  readonly reason: "strategy_score_modifier" | "journey_grade";
+  readonly reason: "journey_grade";
 }
 
 /**
@@ -310,6 +360,7 @@ export interface SettlementDecision {
   /** Owning journey ID; scopes the idempotency keys of nested artifacts. */
   readonly journeyId: string;
   readonly score: ConsequenceScore;
+  readonly grade: JourneyGradeDecision;
   readonly tier: SettlementTier;
   readonly reward: RewardGrant;
   readonly worldCommit: WorldCommitDecision;
@@ -435,6 +486,8 @@ export interface SettlementContext {
   readonly hiddenObjectiveIds: readonly string[];
   readonly mainLineSucceeded: boolean;
   readonly hiddenComplete: boolean;
+  /** Evidence consumed by the single public grade adjudicator. */
+  readonly gradeEvidence: JourneyGradeEvidence;
   /** Action resolutions indexed by their result kind and success flag. */
   readonly actionResolutions: readonly {
     readonly actionEventId: string;

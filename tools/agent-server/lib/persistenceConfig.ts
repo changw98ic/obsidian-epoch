@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { CausalIdempotencyManifestStore } from "./epoch/causalIdempotencyRules.ts";
 import type { PersistEpochEventBatch } from "./epochPersistence.ts";
 import type { JourneyRunReceiptRepositoryAdapter } from "./epoch/journeySettlementRuntime.ts";
+import type { JourneyContinuationStore } from "./epoch/journeyContinuationSession.ts";
 import {
   createPhase6CommittedResultSqliteStore,
   type Phase6CommittedResultSqliteStore,
@@ -42,6 +43,7 @@ export interface AgentPersistenceConfig {
   readonly causalIdempotencyStore: CausalIdempotencyManifestStore;
   readonly database: DatabaseSync;
   readonly receiptRepository?: JourneyRunReceiptRepositoryAdapter;
+  readonly journeyContinuationStore: JourneyContinuationStore;
   readonly phase6JourneyContextStore?: Phase6JourneyContextSqliteStore;
   readonly phase6ExperimentStore?: Phase6ExperimentSqliteStore;
   readonly phase6CommittedResultStore?: Phase6CommittedResultSqliteStore;
@@ -100,6 +102,7 @@ export async function createAgentPersistenceFromEnv(
     causalIdempotencyStore: createSqliteCausalIdempotencyManifestStore(sqlitePath),
     database: sqliteStores.database,
     receiptRepository: sqliteStores.receiptRepository,
+    journeyContinuationStore: sqliteStores.journeyContinuationStore,
     phase6JourneyContextStore: sqliteStores.phase6JourneyContextStore,
     phase6ExperimentStore: sqliteStores.phase6ExperimentStore,
     phase6CommittedResultStore: createPhase6CommittedResultSqliteStore(sqliteStores.database),

@@ -1,8 +1,10 @@
 # 黑曜纪元 Full Architecture
 
+> **状态：已过时，仅供旧实现迁移参考。** 本文不得作为当前或目标产品合同引用。新的目标定位与三大核心系统以 [《黑曜纪元》核心系统设定](game-core-system-setting.md) 及其目标架构包为准；其中的多人组队、行动选项回合、Journey 续局、开放任务数、不可改写历史、信任分级和 Season 势力 PvP 等旧合同必须迁移后删除，不保留双读、双写或第二条兼容路径。
+
 ## 1. Architecture Goal
 
-黑曜纪元的完整版本是一个 **server-authoritative agent MMO**:
+本文记录的现有实现曾按 **server-authoritative agent MMO** 构建；这段内容只用于理解和迁移旧实现，不再定义目标产品：
 
 - 用户通过 MCP / Skill / Web LLM / Web UI 接入。
 - 本地 agent 负责体验、表达、行动提案和低风险节奏。

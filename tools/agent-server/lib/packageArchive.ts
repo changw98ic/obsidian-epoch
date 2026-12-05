@@ -44,7 +44,6 @@ export const OBSIDIAN_EPOCH_MCP_BOOTSTRAP_SURFACE = {
 export const OBSIDIAN_EPOCH_PLAYBOOKS = {
   oneTurn: "obsidian-epoch/references/one-turn-playbook.md",
   smokeE2E: "obsidian-epoch/references/smoke-playbook.md",
-  webBridge: "obsidian-epoch/references/web-llm-bridge-playbook.md",
   attestedRunner: "obsidian-epoch/references/attested-runner-playbook.md",
 } as const;
 const EPHEMERAL_LOCAL_RELEASE_KEY_PAIR = generateKeyPairSync("ed25519");

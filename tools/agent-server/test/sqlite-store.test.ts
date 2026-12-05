@@ -163,6 +163,58 @@ test("appendSqliteJsonl stores new append-only records for runtime hydration", a
   }
 });
 
+test("appendSqliteJsonl replays equivalent command commits idempotently and rejects conflicts", async () => {
+  const tempDir = await mkdtemp(path.join(tmpdir(), "epoch-sqlite-command-replay-"));
+  const dbPath = path.join(tempDir, "agent-world.sqlite");
+  const command = {
+    type: "agent_command_commit",
+    version: 1,
+    command: "obsidian_epoch.journey_final_verification",
+    commandId: "command-replay-safe-1",
+    journeyEvents: [],
+    epochEvents: [],
+    resultPages: [],
+  };
+  try {
+    await appendSqliteJsonl(dbPath, "command-events.jsonl", command);
+    await appendSqliteJsonl(dbPath, "command-events.jsonl", {
+      resultPages: command.resultPages,
+      epochEvents: command.epochEvents,
+      journeyEvents: command.journeyEvents,
+      commandId: command.commandId,
+      command: command.command,
+      version: command.version,
+      type: command.type,
+    });
+
+    const db = new DatabaseSync(dbPath);
+    try {
+      assert.equal(
+        (db.prepare("SELECT COUNT(*) AS count FROM jsonl_records WHERE file_name = ?")
+          .get("command-events.jsonl") as { count: number }).count,
+        1,
+      );
+      assert.equal(
+        (db.prepare("SELECT COUNT(*) AS count FROM command_commits WHERE command_id = ?")
+          .get(command.commandId) as { count: number }).count,
+        1,
+      );
+    } finally {
+      db.close();
+    }
+
+    await assert.rejects(
+      appendSqliteJsonl(dbPath, "command-events.jsonl", {
+        ...command,
+        command: "obsidian_epoch.tampered_command",
+      }),
+      /agent_command_commit_recovery_conflict/,
+    );
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});
+
 test("derived world-memory failures do not roll back canonical result pages and are repairable", async () => {
   const tempDir = await mkdtemp(path.join(tmpdir(), "epoch-sqlite-world-memory-isolation-"));
   const dbPath = path.join(tempDir, "agent-world.sqlite");

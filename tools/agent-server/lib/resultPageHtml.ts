@@ -137,37 +137,6 @@ function resourceRewardLabel(reward?: { readonly resourceId: string; readonly am
   return `${resourceLabels[reward.resourceId] || publicText(reward.resourceId)} +${reward.amount}`;
 }
 
-function journeyRewardLabel(journey: NonNullable<ResultPagePayload["journey"]>) {
-  const settlementResources = Object.entries(journey.settlement?.reward?.resourceGrants || {})
-    .filter(([, amount]) => typeof amount === "number" && Number.isFinite(amount) && amount !== 0)
-    .map(([resourceId, amount]) => resourceRewardLabel({ resourceId, amount }));
-  const settlementItems = (journey.settlement?.reward?.itemGrants || [])
-    .filter((item) => item.quantity > 0)
-    .map((item) => `${publicText(item.itemId)} ×${item.quantity}`);
-  const episodeRewards = journey.episodes.flatMap((episode) => {
-    const reward = episode.settlement?.reward;
-    return reward && typeof reward.amount === "number" && reward.amount !== 0
-      ? [resourceRewardLabel(reward)]
-      : [];
-  });
-  const rewards = [
-    ...settlementResources,
-    ...settlementItems,
-    ...(journey.stateDelta?.reward?.resourceId && typeof journey.stateDelta.reward.amount === "number"
-      ? [resourceRewardLabel({
-          resourceId: journey.stateDelta.reward.resourceId,
-          amount: journey.stateDelta.reward.amount,
-        })]
-      : []),
-    ...(journey.stateDelta?.rewardBundle?.resources.map(resourceRewardLabel) || []),
-    ...(journey.stateDelta?.rewardBundle?.items.map((item) =>
-      `${publicText(item.displayName)}（${rarityLabel(item.rarity)}）`) || []),
-    ...episodeRewards,
-  ];
-  const uniqueRewards = [...new Set(rewards)];
-  return uniqueRewards.length > 0 ? uniqueRewards.join("；") : "无公开奖励";
-}
-
 function riskLabel(value: string | undefined) {
   const labels: Record<string, string> = {
     low: "低",
@@ -228,13 +197,14 @@ function resultFocusSummary(payload: ResultPagePayload) {
     };
   }
   if (payload.journey) {
+    const decision = payload.journey.narrativeBeats.find((beat) => beat.kind === "decision");
     return {
-      regionId: payload.journey.regionId,
-      actionLabel: "完整旅程",
-      risk: "已结算",
-      reward: journeyRewardLabel(payload.journey),
+      regionId: payload.regionalContext?.regionId,
+      actionLabel: decision?.title || payload.journey.nextAction.label,
+      risk: "见评级依据",
+      reward: "本局完整得失已列在下方结算区",
       lifetime: "寿命无公开变化",
-      outcome: payload.journey.stateDelta?.outcomeSummary || payload.publicSafeSummary.text,
+      outcome: payload.journey.outcome.summary,
     };
   }
   return {
@@ -476,20 +446,12 @@ function journeyTimelineEntries(payload: ResultPagePayload) {
   };
   payload.progress.latestEvents.forEach((event) => addEntry(journeyEventEntry(event)));
   payload.focusHostedSession?.actions.forEach((action) => addEntry(hostedActionEntry(action)));
-  payload.journey?.episodes.forEach((episode, index) => addEntry({
-    entryId: episode.episodeId,
-    occurredAt: payload.journey?.startedAtWorldTime || payload.generatedAt,
-    title: `第 ${index + 1} 段：${publicNarrativeText(episode.title)}`,
-    body: episode.narrative
-      ? publicNarrativeText(episode.narrative.kind === "grounded_narrative" && episode.narrative.postcard
-          ? episode.narrative.postcard.text
-          : episode.narrative.confirmedFacts.map((fact) => fact.text).join("；"))
-      : payload.journey?.status === "settled"
-        ? `${shortRegionLabel(payload.journey?.regionId)} · 服务器记录结果：${publicNarrativeText(episode.outcomeKey)}`
-      : `${shortRegionLabel(payload.journey?.regionId)} · 已验证的出发阶段记录：${publicNarrativeText(episode.outcomeKey)}`,
-    meta: episode.participants.length
-      ? `共同参与：${episode.participants.map((participant) => publicIdentityLabel(participant.label)).join("、")}`
-      : undefined,
+  const playerJourney = payload.journey;
+  playerJourney?.narrativeBeats.forEach((item, index) => addEntry({
+    entryId: `${playerJourney.journeyId}:${item.kind}`,
+    occurredAt: payload.generatedAt,
+    title: `第 ${index + 1} 段：${item.title}`,
+    body: item.observedConsequence,
   }));
   return [...entries.values()]
     .sort((left, right) => left.occurredAt.localeCompare(right.occurredAt) || left.entryId.localeCompare(right.entryId))
@@ -536,82 +498,17 @@ function journeyTimelineSection(payload: ResultPagePayload) {
   `;
 }
 
-function journeyStorySection(payload: ResultPagePayload) {
-  const report = payload.journey?.storyReport;
-  if (!report) return "";
-  if (!report.profile || !report.evaluation) {
-    return `
-      <section class="journey-story">
-        <div>
-          <span class="eyebrow">服务器叙事</span>
-          <h2>完整故事报告</h2>
-        </div>
-        <h3>${escapeHtml(report.title)}</h3>
-        <p class="journey-story-summary">${escapeHtml(report.summary)}</p>
-        <div class="journey-story-body">
-          ${report.chapters.map((chapter) => `
-            <article class="journey-story-chapter">
-              <h4>${escapeHtml(chapter.title)}</h4>
-              <p>${escapeHtml(chapter.text)}</p>
-            </article>`).join("")}
-        </div>
-      </section>`;
-  }
-  return `
-    <section class="journey-story">
-      <div>
-        <span class="eyebrow">服务器叙事</span>
-        <h2>完整故事报告</h2>
-      </div>
-      <div class="journey-story-profile">
-        <p><b>代号：</b>${escapeHtml(report.profile.codeName)}</p>
-        <p>${escapeHtml(report.profile.reincarnation)}。</p>
-        <p><b>身份：</b>${escapeHtml(report.profile.identity)}</p>
-        <p><b>该局目标：</b>${escapeHtml(report.profile.objective)}</p>
-      </div>
-      <h3 class="journey-story-content-heading">故事内容：</h3>
-      <div class="journey-story-body">
-        ${report.chapters.map((chapter) => `
-          <article class="journey-story-chapter">
-            <h4>${escapeHtml(chapter.title)}</h4>
-            <p>${escapeHtml(chapter.text)}</p>
-          </article>`).join("")}
-      </div>
-      <div class="journey-story-evaluation">
-        <h3>评价：</h3>
-        <p><b>任务完成度：</b>${escapeHtml(report.evaluation.taskCompletionGrade)}</p>
-        <p><b>身份还原度：</b>${escapeHtml(String(report.evaluation.identityFidelityPercent))}%</p>
-        ${report.evaluation.rewards
-          ? `<p><b>获得奖励：</b>${escapeHtml(report.evaluation.rewards.summary)}</p>`
-          : ""}
-        ${report.evaluation.rewardConversion
-          ? `<p><b>能力转化：</b>${escapeHtml(report.evaluation.rewardConversion.summary)}</p>`
-          : ""}
-        ${report.evaluation.playerImpact
-          ? `<p><b>其他玩家影响：</b>${escapeHtml(report.evaluation.playerImpact.summary)}</p>`
-          : ""}
-        ${report.evaluation.warning
-          ? `<p class="journey-story-warning"><b>警告：</b>${escapeHtml(report.evaluation.warning)}</p>`
-          : ""}
-      </div>
-    </section>`;
-}
-
 function regionalContextSection(context: ResultPagePayload["regionalContext"]) {
   if (!context) return "";
-  const news = context.news.length
-    ? context.news.slice(0, 4).map((item) => `<li>${surfaceMediaImageHtml(item.media)}<b>区域新闻</b><span>${escapeHtml(publicText(item.headline))}</span><em>传说 +${escapeHtml(item.legendDelta)}</em></li>`).join("")
-    : "<li class=\"empty\">暂无区域新闻</li>";
-  const commissions = context.commissions.length
-    ? context.commissions.slice(0, 4).map((commission) => `
+  const news = context.news.slice(0, 4).map((item) => `<li>${surfaceMediaImageHtml(item.media)}<b>区域新闻</b><span>${escapeHtml(publicText(item.headline))}</span><em>传说 +${escapeHtml(item.legendDelta)}</em></li>`).join("");
+  const commissions = context.commissions.slice(0, 4).map((commission) => `
       <li>
         ${activityMediaImageHtml(commission.media)}
         <b>${escapeHtml(publicText(commission.title))}</b>
         <span>${escapeHtml(`${secretTierLabel(commission.secretExposureTier)} · ${commissionSecretRevealBudgetLabel(commission)} · ${publicActionLabel(commission.actionLabel)} · ${sourceTypeLabel(commission.sourceType)}`)}</span>
         <em>${escapeHtml(publicNarrativeText(commission.summary))}</em>
       </li>
-    `).join("")
-    : "<li class=\"empty\">暂无公开委托</li>";
+    `).join("");
   const regionControl = context.regionControl
     ? `
       <li>
@@ -627,13 +524,8 @@ function regionalContextSection(context: ResultPagePayload["regionalContext"]) {
         </li>
       ` : ""}
     `
-    : `
-      <li>
-        <b>暂无阵营掌控</b>
-        <span>当前区域还没有公开控制者</span>
-        <em>之后可能由赛季、行动或公开事件改变。</em>
-      </li>
-    `;
+    : "";
+  const hostileEventType = (value: string) => /battle|combat|raid|retaliat|conflict|attack|ambush|siege|hostile|敌|战斗|袭击|冲突/iu.test(value);
   const conflicts = [
     ...context.raids.slice(0, 3).map((raid) => `
       <li>
@@ -649,14 +541,21 @@ function regionalContextSection(context: ResultPagePayload["regionalContext"]) {
         <em>相关行动身份已记录</em>
       </li>
     `),
-    ...context.traces.slice(0, 3).map((trace) => `
+    ...context.traces.filter((trace) => hostileEventType(trace.sourceEventType)).slice(0, 3).map((trace) => `
       <li>
         <b>冲突轨迹</b>
         <span>${escapeHtml(eventTypeLabel(trace.sourceEventType))}</span>
         <em>${escapeHtml(publicText(trace.summary))}</em>
       </li>
     `),
-  ].slice(0, 6).join("") || "<li class=\"empty\">暂无公开对抗记录</li>";
+  ].slice(0, 6).join("");
+  const groups = [
+    news ? `<div><h3>最新新闻</h3><ul>${news}</ul></div>` : "",
+    commissions ? `<div><h3>区域委托</h3><ul>${commissions}</ul></div>` : "",
+    regionControl ? `<div><h3>区域控制</h3><ul>${regionControl}</ul></div>` : "",
+    conflicts ? `<div><h3>冲突战况</h3><ul>${conflicts}</ul></div>` : "",
+  ].filter(Boolean).join("");
+  if (!groups) return "";
 
   return `
     <section class="regional-context">
@@ -665,12 +564,7 @@ function regionalContextSection(context: ResultPagePayload["regionalContext"]) {
         <h2>区域动态</h2>
         <p>${escapeHtml(shortRegionLabel(context.regionId))}</p>
       </div>
-      <div class="context-grid">
-        <div><h3>最新新闻</h3><ul>${news}</ul></div>
-        <div><h3>区域委托</h3><ul>${commissions}</ul></div>
-        <div><h3>区域控制</h3><ul>${regionControl}</ul></div>
-        <div><h3>对抗战报</h3><ul>${conflicts}</ul></div>
-      </div>
+      <div class="context-grid">${groups}</div>
     </section>
   `;
 }
@@ -1040,13 +934,477 @@ function receiptJsonScript(receipt: ResultPagePayload["receipt"] | undefined) {
   return `<script id="obsidian-epoch-result-receipt-json" type="application/json">${escapeJsonScript(publicReceipt)}</script>`;
 }
 
+type JourneyResult = NonNullable<ResultPagePayload["journey"]>;
+type JourneyLedgerLine = {
+  readonly label: string;
+  readonly before: number;
+  readonly delta: number;
+  readonly after: number;
+  readonly reason: string;
+};
+
+function journeyLedgerGroup(title: string, lines: readonly JourneyLedgerLine[]) {
+  if (!lines.length) return "";
+  return `
+    <div class="journey-ledger-group">
+      <h3>${escapeHtml(title)}</h3>
+      <ul>
+        ${lines.map((line) => `
+          <li data-ledger-line>
+            <div>
+              <b>${escapeHtml(line.label)}</b>
+              <span>${escapeHtml(line.before)} → ${escapeHtml(line.after)}（${line.delta > 0 ? "+" : ""}${escapeHtml(line.delta)}）</span>
+            </div>
+            <p>${escapeHtml(line.reason)}</p>
+          </li>`).join("")}
+      </ul>
+    </div>`;
+}
+
+function journeyRelatedLinksSection(payload: ResultPagePayload, journey: JourneyResult) {
+  const links = resultPageLinks(payload);
+  const tiles = [{
+    href: links.world,
+    label: "查看世界概览",
+    detail: "了解这次结算之后的公开世界状态。",
+  }, ...(links.agent ? [{
+    href: links.agent,
+    label: `查看${journey.identity.displayName}的身份档案`,
+    detail: "查看这个行动身份的公开状态。",
+  }] : []), ...(links.explorer ? [{
+    href: links.explorer,
+    label: "查看所属探索者档案",
+    detail: "查看探索者名下已经公开的历程。",
+  }] : [])];
+  return `
+    <section class="journey-related" data-result-section="links" aria-labelledby="journey-related-title">
+      <h2 id="journey-related-title">相关链接</h2>
+      <nav class="journey-related-grid" data-result-links aria-label="相关链接">
+        ${tiles.map((tile) => `
+          <a href="${escapeHtml(tile.href)}">
+            <b>${escapeHtml(tile.label)}</b>
+            <span>${escapeHtml(tile.detail)}</span>
+          </a>`).join("")}
+      </nav>
+    </section>`;
+}
+
+function journeyVerificationSection(page: RenderableResultPage) {
+  const receipt = page.payload.receipt;
+  const publicEvents = receipt.canonicalEvents.map((event) => ({
+    label: eventTypeLabel(event.eventType),
+    eventType: event.eventType,
+    auditUrl: event.auditUrl,
+  }));
+  return `
+    <section class="journey-verification" data-result-section="verification" aria-labelledby="journey-verification-title">
+      <h2 id="journey-verification-title">这份结果怎样可信</h2>
+      <p class="journey-trust-note">服务器已把签名行动、评级依据和完整结算绑定到这份结果；下面的验证材料默认收起，不影响阅读本局故事。</p>
+      <details data-result-verification>
+        <summary>
+          <span>查看验证摘要</span>
+          <small>结算方式、可信级别和审计入口</small>
+        </summary>
+        <div class="journey-verification-body">
+          <h3>验证摘要</h3>
+          <dl>
+            <div><dt>结算对象</dt><dd>${escapeHtml(receiptFocusLabel(receipt.focus.kind))}</dd></div>
+            <div><dt>行动方式</dt><dd>${escapeHtml(playModeLabel(receipt.playMode))}</dd></div>
+            <div><dt>可信级别</dt><dd>${escapeHtml(trustTierLabel(receipt.trustTier))}</dd></div>
+            <div><dt>生成时间</dt><dd>${dateLabel(receipt.generatedAt)}</dd></div>
+          </dl>
+          <ul class="journey-audit-links">
+            ${publicEvents.length ? publicEvents.map((event) => `
+              <li>
+                <b>${escapeHtml(event.label)}</b>
+                <a href="${escapeHtml(event.auditUrl)}">查看“${escapeHtml(event.label)}”对应的审计记录</a>
+              </li>`).join("") : "<li><span>暂无需要单独公开的事件审计条目。</span></li>"}
+          </ul>
+          <div class="journey-technical-record" aria-labelledby="journey-technical-title">
+            <h3 id="journey-technical-title">技术记录</h3>
+            <p>以下内容供核验工具或审查者使用，不属于玩家故事正文。</p>
+            <dl>
+              <div><dt>收据类型</dt><dd><code>${escapeHtml(receipt.receiptType)}</code></dd></div>
+              <div><dt>内容摘要</dt><dd><code>${escapeHtml(receipt.payloadHash)}</code></dd></div>
+              ${publicEvents.map((event) => `
+                <div><dt>事件类型</dt><dd><code>${escapeHtml(event.eventType)}</code></dd></div>`).join("")}
+            </dl>
+          </div>
+        </div>
+      </details>
+    </section>`;
+}
+
+function journeyContinuationScript(journey: JourneyResult) {
+  const copyPayload = {
+    identityName: journey.identity.displayName,
+    previousSummary: journey.outcome.summary,
+    nextAction: journey.nextAction,
+    resumePath: journey.continuation.resumePath,
+  };
+  return `
+    <script id="journey-continuation-copy-data" type="application/json">${escapeJsonScript(copyPayload)}</script>
+    <script>
+      (() => {
+        const button = document.querySelector("[data-continuation-copy]");
+        const status = document.querySelector("[data-continuation-status]");
+        const source = document.getElementById("journey-continuation-copy-data");
+        if (!(button instanceof HTMLButtonElement) || !(status instanceof HTMLElement) || !source?.textContent) return;
+        const payload = JSON.parse(source.textContent);
+        const copyText = [
+          "身份：" + payload.identityName,
+          "上一局结论：" + payload.previousSummary,
+          "下一行动：" + payload.nextAction.label + "——" + payload.nextAction.instruction,
+          "续局地址：" + new URL(payload.resumePath, window.location.origin).href,
+        ].join("\\n");
+        const fallbackCopy = () => {
+          const textarea = document.createElement("textarea");
+          textarea.value = copyText;
+          textarea.setAttribute("aria-label", "续局信息");
+          textarea.style.position = "fixed";
+          textarea.style.inset = "0 auto auto -9999px";
+          document.body.append(textarea);
+          textarea.focus();
+          textarea.select();
+          const copied = document.execCommand("copy");
+          textarea.remove();
+          return copied;
+        };
+        button.addEventListener("click", async () => {
+          let copied = false;
+          try {
+            if (navigator.clipboard?.writeText) {
+              await navigator.clipboard.writeText(copyText);
+              copied = true;
+            } else {
+              copied = fallbackCopy();
+            }
+          } catch {
+            copied = fallbackCopy();
+          }
+          if (copied) {
+            status.textContent = "已复制；交给已连接黑曜纪元 MCP 的 Agent 后才会续局";
+            return;
+          }
+          const manual = document.createElement("textarea");
+          manual.className = "journey-manual-copy";
+          manual.setAttribute("aria-label", "请手动复制续局信息");
+          manual.value = copyText;
+          button.insertAdjacentElement("afterend", manual);
+          manual.focus();
+          manual.select();
+          status.textContent = "未能自动复制；续局信息已选中，请手动复制";
+        });
+      })();
+    </script>`;
+}
+
+function renderJourneyResultPageHtml(page: RenderableResultPage) {
+  const journey = page.payload.journey;
+  if (!journey) throw new Error("journey_result_page_v3_required");
+  const score = (journey.grade.scoreBps / 100).toFixed(2);
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  ${obsidianEpochPublicSurfaceMarkerHtml()}
+  <title>${escapeHtml(journey.mission.title)} - 黑曜纪元结果页</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080b0a;
+      --panel: #111715;
+      --panel-strong: #171e1b;
+      --line: #31413c;
+      --text: #f1f6f2;
+      --soft: #c2cec8;
+      --muted: #91a19a;
+      --cyan: #79ddd1;
+      --gold: #e2b66e;
+      --focus: #f5d28f;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--bg); scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 18% 0%, rgba(121, 221, 209, .1), transparent 26%), var(--bg);
+      overflow-x: clip;
+    }
+    :where(h1, h2, h3, p, li, a, button, summary, dd, code) {
+      overflow-wrap: anywhere;
+    }
+    main {
+      width: min(960px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 28px 0 56px;
+    }
+    section {
+      margin-top: 12px;
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(17, 23, 21, .94);
+    }
+    section:first-child { margin-top: 0; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 {
+      max-width: 19ch;
+      margin-bottom: 16px;
+      font-size: clamp(36px, 4.6vw, 58px);
+      line-height: 1.1;
+      letter-spacing: -.035em;
+      text-wrap: balance;
+      word-break: normal;
+    }
+    h2 {
+      margin-bottom: 14px;
+      font-size: clamp(21px, 2.4vw, 28px);
+      line-height: 1.25;
+    }
+    h3 {
+      margin-bottom: 8px;
+      color: var(--gold);
+      font-size: 15px;
+      line-height: 1.35;
+    }
+    p { margin-bottom: 0; line-height: 1.58; }
+    b, strong { color: var(--gold); }
+    .journey-kicker {
+      margin-bottom: 7px;
+      color: var(--cyan);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .journey-result-lead {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+    }
+    .journey-result-lead p,
+    .journey-grade {
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel-strong);
+    }
+    .journey-result-lead strong { display: block; margin-bottom: 3px; }
+    .journey-grade { margin-top: 9px; }
+    .journey-grade-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .journey-grade-head b { font-size: 20px; }
+    .journey-grade > p { margin-top: 4px; color: var(--soft); }
+    .journey-grade ul {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 12px;
+      margin: 9px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .journey-grade li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px; color: var(--soft); font-size: 13px; line-height: 1.42; }
+    .journey-causality-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: cause;
+    }
+    .journey-causality-list > li {
+      min-width: 0;
+      padding: 13px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel-strong);
+      counter-increment: cause;
+    }
+    .journey-causality-list h3::before { content: counter(cause) ". "; color: var(--cyan); }
+    .journey-causality-list p { color: var(--soft); font-size: 14px; }
+    .journey-causality-list p + p { margin-top: 5px; }
+    .journey-causality-list strong { color: var(--text); }
+    .journey-ledger-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .journey-ledger-group {
+      min-width: 0;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel-strong);
+    }
+    .journey-ledger-group ul { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+    .journey-ledger-group li { padding-top: 7px; border-top: 1px solid rgba(145, 161, 154, .22); }
+    .journey-ledger-group li:first-child { padding-top: 0; border-top: 0; }
+    .journey-ledger-group li div { display: flex; justify-content: space-between; gap: 9px; }
+    .journey-ledger-group li span { color: var(--cyan); font-size: 13px; font-variant-numeric: tabular-nums; }
+    .journey-ledger-group li p { margin-top: 2px; color: var(--muted); font-size: 13px; }
+    .journey-continuation { background: linear-gradient(135deg, rgba(121, 221, 209, .1), rgba(226, 182, 110, .08)), var(--panel); }
+    .journey-next-action { max-width: 760px; color: var(--soft); }
+    .journey-next-action strong { color: var(--text); }
+    .journey-copy-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 13px; }
+    button,
+    .journey-related a,
+    summary {
+      min-height: 44px;
+      border-radius: 9px;
+    }
+    button {
+      border: 1px solid var(--gold);
+      padding: 10px 18px;
+      color: #17120a;
+      background: var(--gold);
+      font: inherit;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    [data-continuation-status] { color: var(--soft); font-size: 13px; }
+    .journey-manual-copy { width: 100%; min-height: 120px; margin-top: 10px; }
+    .journey-related-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+    .journey-related a {
+      display: grid;
+      align-content: center;
+      gap: 3px;
+      min-width: 0;
+      padding: 11px 13px;
+      border: 1px solid var(--line);
+      color: var(--text);
+      background: var(--panel-strong);
+      text-decoration: none;
+    }
+    .journey-related a span { color: var(--muted); font-size: 13px; line-height: 1.4; }
+    .journey-trust-note { color: var(--soft); }
+    details { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-strong); }
+    summary {
+      display: grid;
+      align-content: center;
+      gap: 1px;
+      padding: 9px 13px;
+      cursor: pointer;
+    }
+    summary span { color: var(--text); font-weight: 800; }
+    summary small { color: var(--muted); }
+    .journey-verification-body { padding: 0 13px 13px; }
+    dl { display: grid; gap: 5px; margin: 0; }
+    dl div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; }
+    dt { color: var(--muted); }
+    dd { margin: 0; color: var(--soft); }
+    .journey-audit-links { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+    .journey-audit-links li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .journey-audit-links a { min-height: 44px; display: inline-flex; align-items: center; color: var(--cyan); }
+    .journey-technical-record { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .journey-technical-record p { color: var(--muted); font-size: 13px; }
+    .journey-technical-record dl { margin-top: 8px; }
+    code { display: inline-block; max-width: 100%; overflow-x: auto; color: var(--soft); }
+    :where(button, a, summary):focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    @media (max-width: 600px) {
+      main { width: min(100vw - 16px, 960px); padding: 8px 0 28px; }
+      section { margin-top: 8px; padding: 14px; border-radius: 11px; }
+      h1 { margin-bottom: 11px; font-size: clamp(31px, 9vw, 39px); line-height: 1.08; }
+      h2 { margin-bottom: 10px; font-size: 20px; }
+      .journey-result-lead { grid-template-columns: 1fr; gap: 6px; }
+      .journey-result-lead p, .journey-grade { padding: 9px 10px; }
+      .journey-grade { margin-top: 6px; }
+      .journey-grade-head b { font-size: 18px; }
+      .journey-grade ul { gap: 4px 8px; margin-top: 6px; }
+      .journey-grade li { display: block; font-size: 12px; }
+      .journey-grade li b::after { content: "："; }
+      .journey-causality-list, .journey-ledger-grid, .journey-related-grid { grid-template-columns: 1fr; gap: 6px; }
+      .journey-causality-list > li { padding: 10px; }
+      .journey-causality-list p { font-size: 13px; line-height: 1.45; }
+      .journey-causality-list p + p { margin-top: 3px; }
+      .journey-ledger-group { padding: 9px 10px; }
+      .journey-ledger-group li { padding-top: 5px; }
+      .journey-ledger-group li p { line-height: 1.4; }
+      .journey-related a { padding: 9px 11px; }
+      .journey-audit-links li { align-items: flex-start; flex-direction: column; gap: 2px; }
+      dl div { grid-template-columns: 1fr; gap: 1px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="journey-summary" data-result-section="summary" aria-labelledby="journey-title">
+      <p class="journey-kicker">黑曜纪元 · Journey 结算</p>
+      <h1 id="journey-title">${escapeHtml(journey.mission.title)}</h1>
+      <div class="journey-result-lead">
+        <p><strong>任务目标：</strong>${escapeHtml(journey.mission.objective)}</p>
+        <p><strong>最终结果：</strong>${escapeHtml(journey.outcome.summary)}</p>
+      </div>
+      <div class="journey-grade" aria-label="评级与理由">
+        <div class="journey-grade-head">
+          <b>评级：${escapeHtml(journey.grade.tier)} · ${escapeHtml(score)}%</b>
+        </div>
+        <p>${escapeHtml(journey.grade.summary)}</p>
+        <ul>
+          ${journey.grade.criteria.map((criterion) => `
+            <li><b>${escapeHtml(criterion.label)}</b><span>${escapeHtml(criterion.achieved)}</span></li>`).join("")}
+        </ul>
+      </div>
+    </section>
+    <section class="journey-causality" data-result-section="causality" aria-labelledby="journey-causality-title">
+      <h2 id="journey-causality-title">选择与因果</h2>
+      <ol class="journey-causality-list">
+        ${journey.narrativeBeats.map((beat) => `
+          <li>
+            <article>
+              <h3>${escapeHtml(beat.title)}</h3>
+              ${beat.playerAction ? `<p><strong>你的选择：</strong>${escapeHtml(beat.playerAction)}</p>` : ""}
+              <p><strong>实际后果：</strong>${escapeHtml(beat.observedConsequence)}</p>
+              <p><strong>为什么重要：</strong>${escapeHtml(beat.whyItMatters)}</p>
+            </article>
+          </li>`).join("")}
+      </ol>
+    </section>
+    <section class="journey-settlement" data-result-section="settlement" aria-labelledby="journey-settlement-title">
+      <h2 id="journey-settlement-title">完整结算</h2>
+      <div class="journey-ledger-grid">
+        ${journeyLedgerGroup("资源变化", journey.settlement.resourceChanges)}
+        ${journeyLedgerGroup("道具变化", journey.settlement.itemChanges)}
+        ${journeyLedgerGroup("成长变化", journey.settlement.progressionChanges)}
+        ${journeyLedgerGroup("世界变化", journey.settlement.worldChanges)}
+      </div>
+      ${journey.settlement.noChangeSummary ? `<p>${escapeHtml(journey.settlement.noChangeSummary)}</p>` : ""}
+    </section>
+    <section class="journey-continuation" data-result-section="continuation" aria-labelledby="journey-continuation-title">
+      <h2 id="journey-continuation-title">下一行动</h2>
+      <p class="journey-next-action"><strong>${escapeHtml(journey.nextAction.label)}</strong>：${escapeHtml(journey.nextAction.instruction)}</p>
+      <div class="journey-copy-row">
+        <button type="button" data-continuation-copy>复制续局信息</button>
+        <span data-continuation-status role="status" aria-live="polite" aria-atomic="true"></span>
+      </div>
+    </section>
+    ${journeyRelatedLinksSection(page.payload, journey)}
+    ${journeyVerificationSection(page)}
+    ${receiptJsonScript(page.payload.receipt)}
+    ${journeyContinuationScript(journey)}
+  </main>
+</body>
+</html>`;
+}
+
 export function renderEpochResultPageHtml(page: RenderableResultPage) {
+  if (page.payload.journey) return renderJourneyResultPageHtml(page);
   const progress = page.payload.progress;
   const focus = resultFocusSummary(page.payload);
   const view = buildPublicResultViewModel(page);
-  const playerStory = page.payload.journey?.storyReport;
-  const title = playerStory?.title || view.heroTitle;
-  const heroSummary = playerStory?.summary || view.heroSummary;
+  const title = view.heroTitle;
+  const heroSummary = view.heroSummary;
   const trustLabel = view.verification.label;
   const heroMedia = epochPageSceneMediaForKey("result_page");
   if (!heroMedia) throw new Error("epoch_page_scene_media_missing:result_page");
@@ -1286,6 +1644,28 @@ export function renderEpochResultPageHtml(page: RenderableResultPage) {
     }
     .journey-story-content-heading { color: var(--gold); }
     .journey-story-evaluation h3 { margin-top: 0; }
+    .journey-world-changes, .journey-rewards, .journey-next-action {
+      display: grid;
+      gap: 10px;
+      margin-top: 20px;
+    }
+    .journey-world-changes {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .journey-world-changes > div, .journey-rewards, .journey-next-action {
+      min-width: 0;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, .025);
+    }
+    .journey-world-changes h3, .journey-rewards h3, .journey-next-action h3 {
+      margin: 0;
+      color: var(--soft);
+      font-size: 14px;
+    }
+    .journey-next-action p { margin: 0; color: var(--soft); line-height: 1.6; }
+    .journey-next-action .nav-tile { display: inline-grid; width: fit-content; }
     .journey-story-warning { color: #eea08f !important; }
     .journey-story-summary {
       color: var(--soft);
@@ -1472,7 +1852,7 @@ export function renderEpochResultPageHtml(page: RenderableResultPage) {
       main { width: min(100vw - 20px, 1040px); padding: 10px 0; }
       header { min-height: 240px; }
       .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .grid, .context-grid, .nav-grid, .phase6-grid { grid-template-columns: 1fr; }
+      .grid, .context-grid, .nav-grid, .phase6-grid, .journey-world-changes { grid-template-columns: 1fr; }
       .journey-timeline li, .receipt-events li { grid-template-columns: 1fr; }
       .phase6-list li, .phase6-scores li { grid-template-columns: 1fr; }
       .journey-timeline li em { grid-column: auto; }
@@ -1498,19 +1878,18 @@ export function renderEpochResultPageHtml(page: RenderableResultPage) {
       <h1>${escapeHtml(title)}</h1>
       <p class="public-safe-summary">${escapeHtml(heroSummary)}</p>
       <div class="summary">
-        <span><em>${playerStory ? "身份" : "行动"}</em><b>${escapeHtml(playerStory?.profile?.identity || publicActionLabel(focus.actionLabel))}</b></span>
+        <span><em>行动</em><b>${escapeHtml(publicActionLabel(focus.actionLabel))}</b></span>
         <span><em>区域</em><b>${escapeHtml(shortRegionLabel(focus.regionId))}</b></span>
         <span><em>奖励</em><b>${escapeHtml(`${focus.reward} / ${focus.lifetime}`)}</b></span>
         <span><em>结算</em><b>${escapeHtml(`${trustLabel} · ${playModeLabel(page.payload.receipt.playMode)}`)}</b></span>
         <span><em>生成</em><b>${dateLabel(page.createdAt)}</b></span>
       </div>
-      <div class="meta">${playerStory ? "这是一份面向玩家的完整故事。" : "这是一张可分享的探索历程摘要。"}</div>
+      <div class="meta">这是一张可分享的探索历程摘要。</div>
     </header>
     ${navigationSection(page.payload)}
-    ${journeyStorySection(page.payload)}
-    ${page.payload.journey ? "" : journeyTimelineSection(page.payload)}
+    ${journeyTimelineSection(page.payload)}
     ${turnCardSection(page.payload.focusTurnCard)}
-    ${page.payload.journey ? "" : hostedSessionSection(page.payload.focusHostedSession)}
+    ${hostedSessionSection(page.payload.focusHostedSession)}
     ${regionalContextSection(page.payload.regionalContext)}
     ${receiptJsonScript(page.payload.receipt)}
     <div class="grid">

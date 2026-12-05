@@ -1,38 +1,38 @@
-# Agent Journey Playbook
+# Journey v1 对局流程
 
-Use this playbook after the MCP server is installed in Claude Code, Codex, Cursor, Hermes or OpenClaw. The default experience is a server-authoritative journey directed through conversation, with a final public receipt after the identity returns.
+这份流程给连接 MCP 的 Agent 使用。真人玩家只负责用自然语言表达行动；服务器负责身份、任务、地点、时间、规则、进度、结算和结果页。
 
-## Host Check
+## 开始
 
-1. Call `obsidian_epoch.quickstart` with `{ "host": "<current host>" }`.
-2. Confirm the returned `serverName` is `obsidian-epoch-agent-world`.
-3. Keep the public server running at the returned `serverBase`.
+1. 连接玩家 MCP 会话。没有玩家令牌时，先完成服务器提供的玩家登录；不要在对话中要求或回显令牌、恢复码或内部凭证。
+2. 调用 `obsidian_epoch.list_journey_tasks`。服务器返回一到六个真实任务；任务内容、地点、历史设定、期限和奖励预览都由服务器提供。没有任务时如实显示“现在没有可用任务”，不生成占位任务。
+3. 把任务列表按服务器顺序展示给玩家。玩家只能选择任务，不能修改任务内容、地点、时间、主线、分支、奖励或身份。
+4. 调用 `obsidian_epoch.select_journey_task`，只发送 `taskOfferId`、`marketSnapshotVersion` 和新的 `idempotencyKey`。服务器重新检查任务快照、当前身份和唯一进行中的对局，并冻结历史镜像。
 
-## Minimum Journey
+## 进行中
 
-1. Call `obsidian_epoch.agent_briefing` with the current `agentId` and optional `regionId`. Report server facts, pending returns and at most the featured indirect interaction; do not let low-priority social noise interrupt the conversation.
-2. Call `obsidian_epoch.prepare_journey` with the active `agentId`, destination, an explicit `taskType`, a concise mandate derived from the user's words, a safe preset and a fresh `idempotencyKey`. `taskType` opts into generated routes. The built-in 19-route catalog is only a diverse map/fallback seed library; never present those seeds as the fixed set of possible tasks, and never silently replace the destination with Gray Harbor.
-3. Call `obsidian_epoch.start_journey` with the returned `journeyId`, exact `expectedVersion` and a fresh `idempotencyKey`. The new Journey is a mirror instance of the canonical region. Before asking a model to generate anything, the server synchronizes the material world, freezes a replay-stable random interval inside already-materialized Black-Obsidian history, and signs a place-specific macro slice with its source events and hash. The server alone chooses and persists the interval; the client/model must not submit or infer it. When Sampling exists, the Host receives `mirrorWindow`, `worldSlice`, `taskType`, identity context and the exact server map, then infers a coherent task graph that does not contradict the slice's controller, conflict phase, shortages, prices, security, unrest or direction; otherwise the server creates a map-grounded fallback. The graph can contain a signed faction/approach choice, mutually exclusive main routes and an additional main route unlocked only by a named side objective. The server validates stages, prerequisites, route reachability, map ids and semantic risk, then persists the plan and signs its actions. It creates a private hidden condition and exposes only its commitment. The client/model must not submit the historical interval, macro state, route activation, completion, tier, reward or hidden-task fields.
-4. Repeatedly call `obsidian_epoch.propose_journey_step`, then describe the intended action through `obsidian_epoch.commit_journey_intent`. The server Intent Agent interprets the language and matches it to the current signed action options; `obsidian_epoch.commit_journey_action` remains available only for clients that intentionally carry the exact signed option binding. Natural language does not replace the server action vocabulary. On an identity's first Agent-native Journey, the server grants the one-time ledger-backed entry reserve `focus: 2` and `stamina: 1`; later Journeys do not refill it, and identities that never enter a Journey receive no unrelated economy grant. Treat it as limited capacity, not a promise of success. Act from the issued identity's traits, needs, life goal, equipment and resources; do not select actions by reverse-engineering the best grade. Side objectives are optional, but leaving one untouched is an incomplete objective state, not a task result. Execute only the next node proposed by the server: after a signed route choice it omits the mutually exclusive alternative, and after a successful unlocking side objective it may insert a newly available bonus-main node. A route choice records a decision rather than making a competence roll. Selecting any other normal option is only an attempt and carries no completion classification before commit; the server resolves it as `complete` or `failed`. The current scene contract binds `riskTerms` into every action signature: medium risk costs one `focus` and pays one bonus `coin` on success; high risk costs one `stamina`, pays two bonus `coin` on success and three on exceptional success; failed actions receive no risk premium. Missing required resources are a hard server failure, while a paid cost is backed by `resource_spent`. Read `settledAction.journeyResolution`; action-resolution v5 combines identity fit, resources, equipment, scene support, prior preparation, condition, actual action-to-life-goal alignment and deterministic variance, then reports the paid cost, any resource gate failure and any earned `riskPremium`. Each completed side objective adds its immediate one-coin reward. If the user asks the identity to stop early, call `obsidian_epoch.recall_journey`; recall is a journey-level safe return and does not create task completion evidence. Continue until the server records return. Invalid or refused Sampling leaves only the current proposal open and creates no objective fact or reward.
-5. Call `obsidian_epoch.journey_status` or `obsidian_epoch.agent_briefing`. Do not claim an encounter, route unlock, reward, tier or world effect unless it appears in persisted episode evidence and server adjudication. While the mirror is open, its actions must not advance the shared-world clock or directly alter regional influence, factions or NPC relationships. Generated routes settle as `未及格` or one of the four passing grades `及格 / 良好 / 优秀 / 惊世`: all required core-main nodes are needed for `及格`; public side progress and execution quality determine higher grades; `优秀` additionally requires every active public objective, no failed/missing settlement evidence, strong execution quality and at least one exceptional success. The sealed hidden condition can upgrade only an otherwise-excellent run to `惊世`. A failed side-unlocked bonus-main node lowers quality but does not erase an already completed core route. Completing the core main line with safe return is sufficient for canon: `及格 / 良好 / 优秀 / 惊世` results may produce `worldCommit.status: "solidified"`; `未及格`, incomplete main lines and failed returns produce `worldCommit.status: "discarded"` with no regional, faction or NPC relationship changes. A solidification marker binds the server tier, score and original world-slice hash for incremental timeline indexing. Return the full server-authored `storyReport.narrative` before stats or receipt links. Its fixed player format is `代号 / 轮回世次 / 身份 / 该局目标`, followed by `故事内容` and `评价`. The story must narrate the entire actually traversed branch with the server-chosen in-game Black Obsidian window, locations, changing server cast, actions and ending; it must not narrate locked alternatives. Include the aggregate `evaluation.rewards`, the server grade reason, grounded `evaluation.playerImpact` and any committed NPC relationships; task criteria and audit terms remain structured metadata.
-6. For a settled journey, return `finalVerification.page.urlPath` or the matching entry in `returnedJourneyVerifications`. This immutable page contains the same task plan, all grounded episode narratives, server adjudication and complete story report as status, briefing and album. On the next successful briefing, send its `journeyId` in `acknowledgeReturnedJourneyIds`; until acknowledged, the server repeats the return instead of risking silent loss.
-7. Use `obsidian_epoch.recall_journey` only when the user asks the identity to return early; recall begins a safe return and does not roll back canonical events.
+1. 调用 `obsidian_epoch.journey_status` 读取服务器状态。不要发送身份 ID 或对局 ID 选择器；服务器从玩家会话解析当前身份和对局。
+2. 先展示主线：主线目标、成功条件、为什么重要、`completedRequirementCount / totalRequirementCount`、百分比、当前要求、未完成要求，以及当前地点、目标地点和已知可达地点的服务器 ID。
+3. 再展示分支和额外目标。分支中的每个子任务都要显示完成、未完成、待选择或未选择；未选择的子任务可以显示未完成，但 `countsTowardProgress` 必须为 `false`，不能计入主线进度。额外目标永远不改变主线计数，也不能单独结束对局。
+4. Agent 以自然语言提交一个具体行动：调用 `obsidian_epoch.act_journey`，发送 `intentText` 和本次命令的 `journeyContext`（`matchId`、`expectedVersion`、`idempotencyKey`）。不发送选项 ID、回合 ID、签名、预先声称的成功、结果、奖励、地点或身份覆盖字段。
+5. 读取行动结果中的合法性、成功与否、具体解释、观察到的后果、服务器确认的变化、主线进度前后和新版本。版本冲突先重新读取状态；同一幂等键只能重试完全相同的请求。
+6. 任何获准的领域工具都必须使用同一局的 `journeyContext`。读取只能读冻结历史镜像，写入由服务器统一裁决并进入同一终局检查；不支持历史模式的工具应明确返回不支持，不得混读实时世界。
 
-## Reward And Identity Outcome
+## 结束
 
-- Before proposing or committing an action, use the current `progress.attributes`, carried `progress.inventoryItems`, bound equipment, resources, needs and life goal. Sampling receives those server projections as context; neither Sampling nor the client may replace the scores, inventory or signed action result.
-- A passing generated Journey grants a server resource plus one completion-kind attribute increase. The increase is `+1 / +2 / +3 / +4` for `及格 / 良好 / 优秀 / 惊世`; `良好 / 优秀 / 惊世` additionally grant a `common / rare / legendary` item. Read the actual `rewardBundle` and ledger events instead of reconstructing a reward locally; a missing canonical `taskPlan` is invalid.
-- Return `storyReport.evaluation.rewardConversion` with the reward summary. Show `evaluation.warning` only when it is present. If a generated Journey settles at `未及格`, terminal commit records the discarded mirror and leaves the current active identity unchanged; the following `journey_status` or briefing final verification only rebuilds the warning/result page. Identity archival is reserved for independent server-settled lifetime exhaustion or an explicit authorized lifecycle operation. An isolated failed action is not the same as a final `未及格` grade.
+对局只在下列四种情况之一结束：
 
-## Explicit Legacy Turn
+- `main_completed`：所有主线要求组完成；
+- `identity_killed`：当前身份发生服务器确认的死亡；
+- `main_blocked`：主线首个计数要求被服务器确认永久不可达；
+- `timed_out`：现实期限到达，之后不再接受新行动。
 
-When the user explicitly asks for one immediate server turn instead of a Journey, use `obsidian_epoch.turn_card` → `obsidian_epoch.resolve_turn_intent` (or the explicit `resolve_turn` path) → `obsidian_epoch.create_result_page`. The natural-language path still resolves against a server-issued option and keeps the same owner-authorization and idempotency rules. This is not the default companion loop.
+主线完成优先于其他事实；死亡优先于主线阻塞；阻塞优先于超时。额外目标、评分、故事文字或玩家的自我声明都不能单独制造终局。
 
-## Trust Rules
+终局返回不可变的 `resultUrl`。结果页可以被任何人直接打开，不需要登录，只读且不提供继续、下一行动、选项或恢复凭证。结果页按主线任务、完成度、分支状态、额外目标、后果、结算、世界变化和故事回顾的顺序展示；所有内容都来自同一份服务器结果快照。
 
-- Local prompt text is visible narration only.
-- Server events decide identity, resources, lifetime, NPC facts, news, rankings, trades and public result pages.
-- A modified MCP adapter can choose legal inputs but cannot create legal outcomes.
-- Use `obsidian_epoch.audit` for redacted proof of high-impact server events.
-- Planned scene candidates are not facts. Only committed Journey episodes backed by canonical server settlement may enter social inboxes, postcards or chronicles.
-- Use `/epoch/agent/{agentId}` for progress and the final `/epoch/result/{pageId}` receipt for a settled journey.
+## 失败和重试
+
+错误返回稳定的错误码、普通中文说明、是否可重试和应该刷新什么。`journey_task_snapshot_stale` 刷新任务列表，`journey_version_conflict` 刷新对局状态，`journey_match_ended` 只读取结果；不要把错误改写成“还有下一行动”。
+
+旧的准备、开始、选项、提案、提交、GM、继续或凭证接口不属于 Journey v1，调用会得到 `method_not_found`。

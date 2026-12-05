@@ -1,5 +1,5 @@
 import { projectEpochEvents, type EpochProjection } from "./gameCore.ts";
-import type { EpochEvent, JourneyWorldSolidifiedPayload } from "./events.ts";
+import type { EpochEvent } from "./events.ts";
 import { progressView } from "./progressReadModel.ts";
 import {
   resultPageFocusHostedSession,
@@ -10,17 +10,24 @@ import {
 import { resultPageReceipt } from "./resultPageReceiptRules.ts";
 import {
   focusedResultPageProgress,
-  resultPagePayloadAgentId,
   resultPagePublicPages,
   resultPagePublicSafeSummary,
   stableResultPageJson,
 } from "./resultPageRuntimeRules.ts";
 import { buildEpochResultPageRunSummary } from "./resultRunSummary.ts";
 import type {
-  EpochResultPageJourney,
-  EpochResultPageJourneyEpisode,
+  EpochInternalResultPageJourney,
+  EpochInternalResultPageJourneyEpisode,
   EpochResultPagePayload,
 } from "./runtime.ts";
+import {
+  assertPlayerJourneyView,
+  buildPlayerJourneyView,
+  composePlayerJourneyOutcomeSummary,
+  parsePlayerJourneyGrade,
+  type JourneyAttributionLedgerInput,
+  type PlayerJourneyView,
+} from "./playerJourneyView.ts";
 import { revalidatePersistedJourneyNarrative } from "./journeyNarrativeRules.ts";
 import {
   buildGroundedJourneyStoryReport,
@@ -51,6 +58,12 @@ import { ROLEPLAY_PATTERN_VERSION } from "./journeyRoleplayRules.ts";
 import type { ViabilityStatus } from "./journeyViabilityRules.ts";
 import { VIABILITY_POLICY_VERSION } from "./journeyViabilityRules.ts";
 import { STRATEGY_POLICY_VERSION } from "./journeyStrategyRules.ts";
+import { journeyTaskRouteForRegion } from "./journeyTaskCatalog.ts";
+import {
+  publicV3Text,
+  requirePublicRegionLabel,
+  requirePublicVocabularyLabel,
+} from "./publicVocabulary.ts";
 
 type AnyRecord = Readonly<Record<string, unknown>>;
 
@@ -326,7 +339,7 @@ function resultPageSettlementScoreBreakdown(value: unknown): {
   };
 }
 
-function resultPageSettlementHiddenClamp(value: unknown): EpochResultPageJourney["settlement"] extends { readonly score?: infer S } ? S extends { readonly hiddenClamp?: infer H } ? H : never : never {
+function resultPageSettlementHiddenClamp(value: unknown): EpochInternalResultPageJourney["settlement"] extends { readonly score?: infer S } ? S extends { readonly hiddenClamp?: infer H } ? H : never : never {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined as never;
   const record = value as Record<string, unknown>;
   const applied = record.applied === true;
@@ -344,7 +357,7 @@ function resultPageSettlementHiddenClamp(value: unknown): EpochResultPageJourney
   } as never;
 }
 
-function resultPageSettlementScore(value: unknown): NonNullable<EpochResultPageJourney["settlement"]>["score"] | undefined {
+function resultPageSettlementScore(value: unknown): NonNullable<EpochInternalResultPageJourney["settlement"]>["score"] | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const record = value as Record<string, unknown>;
   const breakdown = resultPageSettlementScoreBreakdown(record.breakdown);
@@ -396,7 +409,7 @@ function resultPageSettlementScore(value: unknown): NonNullable<EpochResultPageJ
   };
 }
 
-function resultPageSettlementRewardModifier(value: unknown): NonNullable<EpochResultPageJourney["settlement"]>["reward"] extends { readonly modifier?: infer M } ? M : never {
+function resultPageSettlementRewardModifier(value: unknown): NonNullable<EpochInternalResultPageJourney["settlement"]>["reward"] extends { readonly modifier?: infer M } ? M : never {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("result_page_settlement_reward_modifier_invalid");
   const record = value as Record<string, unknown>;
   if (typeof record.modifierBps !== "number" || !Number.isSafeInteger(record.modifierBps)) {
@@ -405,17 +418,17 @@ function resultPageSettlementRewardModifier(value: unknown): NonNullable<EpochRe
   if (typeof record.multiplierBps !== "number" || !Number.isSafeInteger(record.multiplierBps) || record.multiplierBps < 5_000 || record.multiplierBps > 15_000) {
     throw new Error("result_page_settlement_reward_modifier_invalid");
   }
-  if (record.reason !== "strategy_score_modifier" && record.reason !== "journey_grade") {
+  if (record.reason !== "journey_grade") {
     throw new Error("result_page_settlement_reward_modifier_invalid");
   }
   return {
     modifierBps: record.modifierBps,
     multiplierBps: record.multiplierBps,
-    reason: record.reason as "strategy_score_modifier" | "journey_grade",
+    reason: "journey_grade",
   } as never;
 }
 
-function resultPageSettlementReward(value: unknown): NonNullable<EpochResultPageJourney["settlement"]>["reward"] | undefined {
+function resultPageSettlementReward(value: unknown): NonNullable<EpochInternalResultPageJourney["settlement"]>["reward"] | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("result_page_settlement_reward_invalid");
   const record = value as Record<string, unknown>;
@@ -445,10 +458,10 @@ function resultPageSettlementReward(value: unknown): NonNullable<EpochResultPage
     ...(itemGrants ? { itemGrants } : {}),
     idempotencyKey: record.idempotencyKey.trim(),
     negativeRewardForbidden: true,
-  } as NonNullable<EpochResultPageJourney["settlement"]>["reward"];
+  } as NonNullable<EpochInternalResultPageJourney["settlement"]>["reward"];
 }
 
-function resultPageSettlementWorldCommitDecision(value: unknown): NonNullable<EpochResultPageJourney["settlement"]>["worldCommitDecision"] | undefined {
+function resultPageSettlementWorldCommitDecision(value: unknown): NonNullable<EpochInternalResultPageJourney["settlement"]>["worldCommitDecision"] | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("result_page_settlement_world_commit_decision_invalid");
   const record = value as Record<string, unknown>;
@@ -466,26 +479,26 @@ function resultPageSettlementWorldCommitDecision(value: unknown): NonNullable<Ep
   return { status, canonEligible: record.canonEligible as boolean, thresholdBps: record.thresholdBps as number, policyVersion: record.policyVersion as number, reason };
 }
 
-function resultPageSettlement(value: unknown): EpochResultPageJourney["settlement"] | undefined {
+function resultPageSettlement(value: unknown): EpochInternalResultPageJourney["settlement"] | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("result_page_settlement_invalid");
   const record = value as Record<string, unknown>;
+  const grade = parsePlayerJourneyGrade(record.grade);
   const score = resultPageSettlementScore(record.score);
-  const tier = typeof record.tier === "string" && record.tier.trim() ? record.tier.trim() : undefined;
   const reward = resultPageSettlementReward(record.reward);
   const worldCommitDecision = resultPageSettlementWorldCommitDecision(record.worldCommitDecision);
   const policyVersion = typeof record.policyVersion === "number" && record.policyVersion === SETTLEMENT_POLICY_VERSION
     ? record.policyVersion : undefined;
   return {
+    grade,
     ...(score ? { score } : {}),
-    ...(tier ? { tier } : {}),
     ...(reward ? { reward } : {}),
     ...(worldCommitDecision ? { worldCommitDecision } : {}),
     ...(policyVersion !== undefined ? { policyVersion } : {}),
   };
 }
 
-function resultPageRoleplay(value: unknown): EpochResultPageJourney["roleplay"] | undefined {
+function resultPageRoleplay(value: unknown): EpochInternalResultPageJourney["roleplay"] | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("result_page_roleplay_invalid");
   const record = value as Record<string, unknown>;
@@ -524,7 +537,7 @@ function resultPageRoleplay(value: unknown): EpochResultPageJourney["roleplay"] 
   };
 }
 
-function resultPageViability(value: unknown): EpochResultPageJourney["viability"] | undefined {
+function resultPageViability(value: unknown): EpochInternalResultPageJourney["viability"] | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("result_page_viability_invalid");
   const record = value as Record<string, unknown>;
@@ -561,7 +574,7 @@ function resultPageViability(value: unknown): EpochResultPageJourney["viability"
   };
 }
 
-function resultPageStrategyConsistency(value: unknown): EpochResultPageJourney["strategyConsistency"] | undefined {
+function resultPageStrategyConsistency(value: unknown): EpochInternalResultPageJourney["strategyConsistency"] | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("result_page_strategy_consistency_invalid");
   const record = value as Record<string, unknown>;
@@ -610,7 +623,7 @@ function resultPageStrategyConsistency(value: unknown): EpochResultPageJourney["
   };
 }
 
-function resultPageHiddenPrerequisites(value: unknown): EpochResultPageJourney["hiddenPrerequisites"] | undefined {
+function resultPageHiddenPrerequisites(value: unknown): EpochInternalResultPageJourney["hiddenPrerequisites"] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new Error("result_page_hidden_prerequisites_invalid");
   const validStatuses = new Set<string>(["intact", "destroyed", "degraded"]);
@@ -633,7 +646,7 @@ function resultPageHiddenPrerequisites(value: unknown): EpochResultPageJourney["
   });
 }
 
-function resultPageWorldImpact(value: unknown): EpochResultPageJourney["worldImpact"] | undefined {
+function resultPageWorldImpact(value: unknown): EpochInternalResultPageJourney["worldImpact"] | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("result_page_world_impact_invalid");
@@ -716,6 +729,364 @@ export interface BuildEpochResultPagePayloadInput {
   readonly generatedAt: string;
   readonly maxDowntimeSeconds?: number;
   readonly resolveJourneyHiddenTaskSeal?: JourneyHiddenTaskSealResolver;
+  /**
+   * Allocates a private, uncommitted continuation staging record and returns
+   * only the descriptor allowed in V3. The result-page store commits it later.
+   */
+  readonly prepareJourneyContinuation?: (input: {
+    readonly journeyId: string;
+    readonly agentId: string;
+    readonly ownerExplorerId: string;
+    readonly identityName: string;
+    readonly previousSummary: string;
+    readonly nextAction: PlayerJourneyView["nextAction"];
+  }) => PlayerJourneyView["continuation"];
+}
+
+function journeyAttributedEvents(
+  journey: EpochInternalResultPageJourney,
+  agentId: string,
+  projection: EpochProjection,
+): readonly EpochEvent[] {
+  const explicitEventIds = new Set([
+    ...journey.canonicalEventIds,
+    ...journey.episodes.flatMap((episode) => episode.serverFacts?.sourceEventIds ?? []),
+    ...(journey.worldCommit?.sourceEventIds ?? []),
+  ]);
+  const entryReserveReasonPrefix = `journey_entry_reserve:${agentId}:`;
+  const entryReserveIdempotencySuffix = `:${journey.journeyId}`;
+  return projection.events.filter((event) =>
+    explicitEventIds.has(event.eventId)
+    || (event.correlationId === journey.correlationId && event.agentId === agentId)
+    || (event.eventType === "resource_granted"
+      && event.agentId === agentId
+      && event.payload.reason.startsWith(entryReserveReasonPrefix)
+      && typeof event.idempotencyKey === "string"
+      && event.idempotencyKey.endsWith(entryReserveIdempotencySuffix)));
+}
+
+function itemCounts(projection: EpochProjection, agentId: string): Readonly<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const itemId of projection.inventoryItemIdsByAgent[agentId] ?? []) {
+    const item = projection.inventoryItems[itemId];
+    if (item) counts[item.itemKey] = (counts[item.itemKey] ?? 0) + 1;
+  }
+  return counts;
+}
+
+function journeyResolvedResult(
+  journey: EpochInternalResultPageJourney,
+  position: "first" | "last",
+): { readonly actionLabel: string; readonly outcomeSummary: string } {
+  if (!journey.taskPlan) throw new Error("result_page_journey_task_plan_required");
+  const selectedRouteId = journey.episodes
+    .map((episode) => episode.serverFacts?.storyBeat?.selectedAction)
+    .flatMap((selectedAction) => selectedAction ? [selectedAction] : [])
+    .map((selectedAction) => journey.taskPlan?.objectives
+      .find((objective) => objective.objectiveId === selectedAction.taskObjectiveId)
+      ?.actions.find((action) => action.optionKey === selectedAction.optionKey)?.selectsRouteId)
+    .find((routeId): routeId is string => Boolean(routeId));
+  const selectedRoute = journey.taskPlan.routes.find((route) => route.routeId === selectedRouteId);
+  const routeObjectiveIds = new Set(selectedRoute?.objectiveIds ?? []);
+  const routeBeats = journey.episodes.flatMap((episode) => {
+    const beat = episode.serverFacts?.storyBeat;
+    return beat?.selectedAction.resolution
+      && beat.selectedAction.taskObjectiveId
+      && routeObjectiveIds.has(beat.selectedAction.taskObjectiveId)
+      ? [beat]
+      : [];
+  });
+  const fallbackBeats = journey.episodes.flatMap((episode) => {
+    const beat = episode.serverFacts?.storyBeat;
+    return beat?.selectedAction.resolution
+      && beat.phase !== "arrival"
+      && beat.phase !== "return"
+      ? [beat]
+      : [];
+  });
+  const candidates = routeBeats.length ? routeBeats : fallbackBeats;
+  const resolvedBeat = position === "first" ? candidates[0] : candidates.at(-1);
+  const resolutionSummary = resolvedBeat?.selectedAction.resolution?.summary;
+  if (!resolvedBeat || !resolutionSummary) {
+    throw new Error("result_page_journey_concrete_result_missing");
+  }
+  const actionLabel = publicV3Text(resolvedBeat.selectedAction.label).trim();
+  const outcomeSummary = publicV3Text(resolutionSummary).trim();
+  if (!actionLabel || !outcomeSummary) throw new Error("result_page_journey_concrete_result_missing");
+  return { actionLabel, outcomeSummary };
+}
+
+function journeyConcreteResultCause(journey: EpochInternalResultPageJourney): string {
+  const concrete = journeyResolvedResult(journey, "first");
+  const result = concrete.outcomeSummary
+    .trim()
+    .replace(/^身份/u, "你")
+    .replace(/[。；]+$/u, "");
+  if (/现场的麻烦|后续行动|对应路线|更有利的位置|刚露出的新线索|带着本局结算|返程/iu.test(`${concrete.actionLabel} ${result}`)) {
+    throw new Error("result_page_journey_concrete_result_vague");
+  }
+  return `你执行了“${concrete.actionLabel}”。${result}。`;
+}
+
+function journeyConcreteLedgerReason(cause: string, effect: string): string {
+  return publicV3Text(`${cause}${effect}`);
+}
+
+function journeyAttributionLedger(
+  journey: EpochInternalResultPageJourney,
+  agentId: string,
+  projection: EpochProjection,
+): JourneyAttributionLedgerInput {
+  const attributedEvents = journeyAttributedEvents(journey, agentId, projection);
+  const attributedIds = new Set(attributedEvents.map((event) => event.eventId));
+  const firstAttributedIndex = projection.events.findIndex((event) => attributedIds.has(event.eventId));
+  const startProjection = projectEpochEvents(
+    firstAttributedIndex < 0 ? projection.events : projection.events.slice(0, firstAttributedIndex),
+  );
+  const changes: JourneyAttributionLedgerInput["changes"][number][] = [];
+  const concreteCause = journeyConcreteResultCause(journey);
+
+  for (const event of attributedEvents) {
+    if (event.eventType === "resource_granted" && event.agentId === agentId) {
+      const label = requirePublicVocabularyLabel("resource", event.payload.resourceId);
+      changes.push({
+        eventId: event.eventId,
+        category: "resource",
+        objectId: event.payload.resourceId,
+        label,
+        delta: event.payload.amount,
+        reason: event.payload.reason.startsWith("journey_entry_reserve:")
+          ? `进入任务时补充了${label}，供你完成本次行动。`
+          : journeyConcreteLedgerReason(concreteCause, `这笔${label}是完成上述任务后获得的。`),
+      });
+    } else if (event.eventType === "resource_spent" && event.agentId === agentId) {
+      const label = requirePublicVocabularyLabel("resource", event.payload.resourceId);
+      changes.push({
+        eventId: event.eventId,
+        category: "resource",
+        objectId: event.payload.resourceId,
+        label,
+        delta: -event.payload.amount,
+        reason: journeyConcreteLedgerReason(concreteCause, `这笔${label}是在上述行动中消耗的。`),
+      });
+    } else if (event.eventType === "attribute_gained" && event.agentId === agentId) {
+      const label = requirePublicVocabularyLabel("progression", event.payload.attributeId);
+      changes.push({
+        eventId: event.eventId,
+        category: "progression",
+        objectId: event.payload.attributeId,
+        label,
+        delta: event.payload.amount,
+        reason: journeyConcreteLedgerReason(concreteCause, `上述行动使${label}发生了变化。`),
+      });
+    } else if (event.eventType === "item_created" && event.payload.agentId === agentId) {
+      const label = publicV3Text(event.payload.displayName);
+      changes.push({
+        eventId: event.eventId,
+        category: "item",
+        objectId: event.payload.itemKey,
+        label,
+        delta: 1,
+        reason: journeyConcreteLedgerReason(concreteCause, `完成上述行动后获得了“${label}”。`),
+      });
+    } else if (event.eventType === "agent_faction_standing_changed"
+      && event.payload.agentId === agentId
+      && event.payload.journeyId === journey.journeyId) {
+      const label = requirePublicVocabularyLabel("faction", event.payload.factionId);
+      changes.push({
+        eventId: event.eventId,
+        category: "world",
+        objectId: event.payload.factionId,
+        label,
+        delta: event.payload.standingDelta,
+        reason: journeyConcreteLedgerReason(concreteCause, `上述行动使${label}对你的声望发生了变化。`),
+        worldKind: "faction",
+      });
+    } else if (event.eventType === "agent_npc_bond_updated" && event.payload.agentId === agentId) {
+      const npc = projection.npcs[event.payload.npcId];
+      if (!npc?.displayName) throw new Error(`result_page_journey_public_label_missing:npc:${event.payload.npcId}`);
+      changes.push({
+        eventId: event.eventId,
+        category: "world",
+        objectId: event.payload.npcId,
+        label: publicV3Text(`${npc.displayName}的关系`),
+        delta: event.payload.scoreDelta,
+        reason: journeyConcreteLedgerReason(concreteCause, `上述行动使你与${npc.displayName}的关系发生了变化。`),
+        worldKind: "npc",
+      });
+    } else if (event.eventType === "region_influence_changed" && event.payload.agentId === agentId) {
+      const label = requirePublicRegionLabel(event.payload.regionId);
+      changes.push({
+        eventId: event.eventId,
+        category: "world",
+        objectId: event.payload.regionId,
+        label,
+        delta: event.payload.influenceDelta,
+        reason: journeyConcreteLedgerReason(concreteCause, `上述行动使你在${label}的影响发生了变化。`),
+        worldKind: "region",
+      });
+    } else if (event.eventType === "identity_viability_projected"
+      && event.payload.identityId === agentId) {
+      changes.push({
+        eventId: event.eventId,
+        category: "progression",
+        objectId: "identity_viability",
+        label: requirePublicVocabularyLabel("progression", "identity_viability"),
+        delta: event.payload.deltaBps,
+        reason: journeyConcreteLedgerReason(concreteCause, "上述行动改变了这个身份还能继续活动的状态。"),
+      });
+    }
+  }
+
+  const before: Record<keyof JourneyAttributionLedgerInput["before"], Record<string, number>> = {
+    resource: {},
+    item: {},
+    progression: {},
+    world: {},
+  };
+  const after: Record<keyof JourneyAttributionLedgerInput["after"], Record<string, number>> = {
+    resource: {},
+    item: {},
+    progression: {},
+    world: {},
+  };
+  const startItems = itemCounts(startProjection, agentId);
+  const netByObject = new Map<string, number>();
+  for (const change of changes) {
+    const key = `${change.category}:${change.objectId}`;
+    netByObject.set(key, (netByObject.get(key) ?? 0) + change.delta);
+  }
+
+  for (const change of changes) {
+    if (before[change.category][change.objectId] !== undefined) continue;
+    let startValue = 0;
+    if (change.category === "resource") {
+      startValue = startProjection.resourceBalances[agentId]?.[change.objectId as EpochResourceId] ?? 0;
+    } else if (change.category === "item") {
+      startValue = startItems[change.objectId] ?? 0;
+    } else if (change.category === "progression" && change.objectId === "identity_viability") {
+      startValue = startProjection.identities[agentId]?.identityViability?.viabilityScoreBps ?? 0;
+    } else if (change.category === "progression") {
+      startValue = startProjection.attributeScores[agentId]?.[change.objectId as keyof NonNullable<typeof startProjection.attributeScores[string]>] ?? 0;
+    } else if (change.worldKind === "faction") {
+      const standingId = (startProjection.factionStandingIdsByAgent[agentId] ?? [])
+        .find((id) => startProjection.agentFactionStandings[id]?.factionId === change.objectId);
+      startValue = standingId ? startProjection.agentFactionStandings[standingId]?.score ?? 0 : 0;
+    } else if (change.worldKind === "npc") {
+      const bondId = (startProjection.agentNpcBondIdsByAgent[agentId] ?? [])
+        .find((id) => startProjection.agentNpcBonds[id]?.npcId === change.objectId);
+      startValue = bondId ? startProjection.agentNpcBonds[bondId]?.score ?? 0 : 0;
+    } else if (change.worldKind === "region") {
+      const influenceId = [...(startProjection.regionInfluenceIdsByAgent[agentId] ?? [])]
+        .reverse()
+        .find((id) => startProjection.regionInfluenceChanges[id]?.regionId === change.objectId);
+      startValue = influenceId
+        ? startProjection.regionInfluenceChanges[influenceId]?.influenceScoreAfter ?? 0
+        : 0;
+    }
+    before[change.category][change.objectId] = startValue;
+    after[change.category][change.objectId] = startValue + (netByObject.get(`${change.category}:${change.objectId}`) ?? 0);
+  }
+
+  return Object.freeze({
+    before,
+    after,
+    changes: Object.freeze(changes),
+    sourceEventIds: Object.freeze(attributedEvents.map((event) => event.eventId)),
+  });
+}
+
+function journeyNextAction(journey: EpochInternalResultPageJourney): PlayerJourneyView["nextAction"] {
+  if (!journey.taskPlan) throw new Error("result_page_journey_task_plan_required");
+  const catalogRoute = journeyTaskRouteForRegion(journey.taskPlan.scenarioMapId);
+  if (catalogRoute?.title === journey.taskPlan.title && catalogRoute.mission.nextAction) {
+    return Object.freeze({
+      label: publicV3Text(catalogRoute.mission.nextAction.label),
+      instruction: publicV3Text(catalogRoute.mission.nextAction.instruction),
+    });
+  }
+  const selectedActions = journey.episodes
+    .map((episode) => episode.serverFacts?.storyBeat?.selectedAction)
+    .flatMap((selectedAction) => selectedAction ? [selectedAction] : []);
+  const selectedRouteId = selectedActions
+    .map((selectedAction) => journey.taskPlan?.objectives
+      .find((objective) => objective.objectiveId === selectedAction.taskObjectiveId)
+      ?.actions.find((action) => action.optionKey === selectedAction.optionKey)?.selectsRouteId)
+    .find((routeId): routeId is string => Boolean(routeId));
+  const route = journey.taskPlan.routes.find((candidate) => candidate.routeId === selectedRouteId);
+  const actionLabel = route?.title ?? selectedActions.at(-1)?.label;
+  if (!actionLabel) throw new Error("result_page_journey_next_action_evidence_missing");
+  const regionLabel = requirePublicRegionLabel(journey.regionId);
+  return Object.freeze({
+    label: publicV3Text(`追查“${actionLabel}”留下的后续线索`),
+    instruction: publicV3Text(`带着本局结论返回${regionLabel}，向相关人物核对“${actionLabel}”留下的下一条线索。`),
+  });
+}
+
+function playerJourneyViewFromInternal(
+  journey: EpochInternalResultPageJourney,
+  identity: {
+    readonly agentId: string;
+    readonly explorerId: string;
+    readonly identityName: string;
+  } | undefined,
+  projection: EpochProjection,
+  prepareContinuation: BuildEpochResultPagePayloadInput["prepareJourneyContinuation"],
+): PlayerJourneyView {
+  if (!identity?.agentId || !identity.identityName || !identity.explorerId
+    || !journey.taskPlan || !journey.settlement?.grade || !journey.worldCommit) {
+    throw new Error("result_page_player_journey_sources_incomplete");
+  }
+  if (!prepareContinuation) throw new Error("result_page_journey_continuation_required");
+  const episodes = journey.episodes.map((episode) => {
+    if (!episode.serverFacts) throw new Error("result_page_journey_server_facts_required");
+    return { episodeId: episode.episodeId, serverFacts: episode.serverFacts };
+  });
+  const finalSummary = journeyResolvedResult(journey, "last").outcomeSummary;
+  const previousSummary = composePlayerJourneyOutcomeSummary(
+    journeyResolvedResult(journey, "first").outcomeSummary,
+    finalSummary,
+  );
+  const nextAction = journeyNextAction(journey);
+  const continuation = prepareContinuation({
+    journeyId: journey.journeyId,
+    agentId: identity.agentId,
+    ownerExplorerId: identity.explorerId,
+    identityName: identity.identityName,
+    previousSummary,
+    nextAction,
+  });
+  return buildPlayerJourneyView({
+    identity: { agentId: identity.agentId, displayName: identity.identityName },
+    journeyId: journey.journeyId,
+    taskPlan: journey.taskPlan,
+    episodes,
+    canonicalSettlement: {
+      journeyId: journey.journeyId,
+      grade: journey.settlement.grade,
+    },
+    worldCommit: journey.worldCommit,
+    attributionLedger: journeyAttributionLedger(journey, identity.agentId, projection),
+    nextAction,
+    continuation,
+  });
+}
+
+/**
+ * Settlement decisions store the stable reward catalog key in `itemGrants`;
+ * inventory events store the generated item instance ID.  Keep both lookup
+ * keys internal so a just-created reward can be rendered before any later
+ * inventory read model refresh.
+ */
+export function inventoryCatalogFromProjection(projection: EpochProjection): Readonly<Record<string, {
+  readonly displayName: string;
+  readonly rarity: string;
+} | undefined>> {
+  const entries = Object.values(projection.inventoryItems).flatMap((item) => item ? [
+    [item.itemId, { displayName: item.displayName, rarity: item.rarity }] as const,
+    [item.itemKey, { displayName: item.displayName, rarity: item.rarity }] as const,
+  ] : []);
+  return Object.fromEntries(entries);
 }
 
 function resultPageJourney(
@@ -723,7 +1094,7 @@ function resultPageJourney(
   resolveHiddenTaskSeal?: JourneyHiddenTaskSealResolver,
   identity?: JourneyStoryIdentityInput,
   explicitPhase6CompletionInput?: unknown,
-): EpochResultPageJourney | undefined {
+): EpochInternalResultPageJourney | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const source = value as Record<string, unknown>;
   const required = (entry: unknown, max = 200) => typeof entry === "string" && entry.trim() ? entry.trim().slice(0, max) : undefined;
@@ -746,7 +1117,7 @@ function resultPageJourney(
     const title = required(episode.title, 240);
     const outcomeKey = required(episode.outcomeKey, 120);
     if (!episodeId || !title || !outcomeKey) throw new Error("result_page_journey_episode_invalid");
-    const phase: EpochResultPageJourneyEpisode["phase"] = episode.phase === "arrival" || episode.phase === "main"
+    const phase: EpochInternalResultPageJourneyEpisode["phase"] = episode.phase === "arrival" || episode.phase === "main"
       || episode.phase === "side" || episode.phase === "return"
       ? episode.phase
       : undefined;
@@ -923,7 +1294,7 @@ function resultPageJourney(
     ...(strategyConsistency ? { strategyConsistency } : {}),
     ...(hiddenPrerequisites ? { hiddenPrerequisites } : {}),
     ...(worldImpact ? { worldImpact } : {}),
-  } as EpochResultPageJourney;
+  } as EpochInternalResultPageJourney;
 }
 
 function sameIds(left: readonly string[], right: readonly string[]) {
@@ -938,8 +1309,8 @@ function sortedResultPageJson(value: readonly unknown[]): string {
 
 function canonicalHiddenPrerequisiteLinksFromEvents(
   events: readonly EpochEvent[],
-): readonly NonNullable<EpochResultPageJourney["hiddenPrerequisites"]>[number][] {
-  const latestByLink = new Map<string, NonNullable<EpochResultPageJourney["hiddenPrerequisites"]>[number]>();
+): readonly NonNullable<EpochInternalResultPageJourney["hiddenPrerequisites"]>[number][] {
+  const latestByLink = new Map<string, NonNullable<EpochInternalResultPageJourney["hiddenPrerequisites"]>[number]>();
   for (const event of events) {
     if (event.eventType !== "hidden_prerequisite_link_changed") continue;
     const key = `${event.payload.objectiveId}:${event.payload.prerequisiteObjectId}`;
@@ -961,7 +1332,7 @@ function canonicalHiddenPrerequisiteLinksFromEvents(
 }
 
 function assertResultPageWorldImpactGrounding(
-  journey: EpochResultPageJourney,
+  journey: EpochInternalResultPageJourney,
   effectEvents: readonly EpochEvent[],
 ): void {
   const worldImpact = journey.worldImpact;
@@ -1000,7 +1371,6 @@ function assertResultPageWorldImpactGrounding(
 export function assertEpochResultPagePayload(
   payload: EpochResultPagePayload,
   canonicalEpochEvents: readonly EpochEvent[],
-  resolveJourneyHiddenTaskSeal?: JourneyHiddenTaskSealResolver,
 ) {
   const { receipt, ...body } = payload;
   const referencedEventIds = [
@@ -1032,170 +1402,16 @@ export function assertEpochResultPagePayload(
     throw new Error("result_page_receipt_invalid");
   }
   if (!payload.journey) return;
-  const journey = resultPageJourney(payload.journey, resolveJourneyHiddenTaskSeal);
-  if (!journey) throw new Error("result_page_journey_grounding_invalid");
-  const eventsById = new Map(canonicalEpochEvents.map((event) => [event.eventId, event]));
-  const agentId = resultPagePayloadAgentId(payload);
-  for (const episode of journey.episodes) {
-    const episodeEventIds = episode.serverFacts?.sourceEventIds ?? [];
-    const episodeEvents = episodeEventIds.map((eventId) => eventsById.get(eventId));
-    if (episodeEvents.some((event) => !event || event.correlationId !== journey.correlationId)) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    const hostedEvents = episodeEvents.filter((event): event is Extract<EpochEvent, { readonly eventType: "hosted_action_recorded" }> =>
-      event?.eventType === "hosted_action_recorded");
-    if (hostedEvents.length !== 1 || (agentId && hostedEvents[0].agentId !== agentId)) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    const event = hostedEvents[0];
-    const influenceEvents = episodeEvents.filter((candidate): candidate is Extract<EpochEvent, { readonly eventType: "region_influence_changed" }> =>
-      candidate?.eventType === "region_influence_changed");
-    const traceEvents = episodeEvents.filter((candidate): candidate is Extract<EpochEvent, { readonly eventType: "trace_created" }> =>
-      candidate?.eventType === "trace_created");
-    const factionStandingEvents = episodeEvents.filter((candidate): candidate is Extract<EpochEvent, { readonly eventType: "agent_faction_standing_changed" }> =>
-      candidate?.eventType === "agent_faction_standing_changed");
-    if (episodeEvents.some((candidate) => candidate && ![
-      "hosted_action_recorded",
-      "agent_faction_standing_changed",
-      "region_influence_changed",
-      "trace_created",
-    ].includes(candidate.eventType))) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    if (influenceEvents.some((candidate) =>
-      candidate.payload.sourceEventId !== event.eventId
-      || candidate.payload.sourceEventType !== "hosted_action_recorded"
-      || (agentId && candidate.payload.agentId !== agentId))) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    const influenceIds = new Set(influenceEvents.map((candidate) => candidate.payload.influenceId));
-    if (traceEvents.some((candidate) =>
-      !candidate.payload.sourceEventIds.includes(event.eventId)
-      || candidate.payload.relatedInfluenceIds.some((influenceId) => !influenceIds.has(influenceId))
-      || (agentId && !candidate.payload.participantAgentIds.includes(agentId)))) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    if ((influenceEvents.length === 0) !== (traceEvents.length === 0)) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    if (factionStandingEvents.length > 1 || factionStandingEvents.some((candidate) =>
-      candidate.payload.sourceEventId !== event.eventId
-      || candidate.payload.journeyId !== journey.journeyId
-      || candidate.payload.episodeId !== episode.episodeId
-      || candidate.payload.standingDelta <= 0
-      || (agentId && candidate.payload.agentId !== agentId))) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    const session = canonicalEpochEvents.find((candidate) => candidate.eventType === "hosted_session_started"
-      && candidate.correlationId === journey.correlationId
-      && (!agentId || candidate.agentId === agentId)
-      && candidate.payload.sessionId === event.payload.sessionId
-      && candidate.payload.sceneContract?.journeyId === journey.journeyId
-      && candidate.payload.sceneContract.episodeId === episode.episodeId);
-    if (!session || session.eventType !== "hosted_session_started") {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    const signedAction = session.payload.sceneContract?.actionOptions?.find((action) =>
-      action.actionOptionId === event.payload.actionOptionId);
-    if (!signedAction) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    const completionKind = event.payload.journeyResolution?.completionKind;
-    const recallOnlyMainEpisode = episode.phase === "main"
-      && episode.serverFacts?.storyBeat?.selectedAction.optionKey === "recall_without_objective"
-      && episode.serverFacts?.storyBeat?.selectedAction.taskObjectiveId === undefined;
-    if (episode.generatedTaskObjective
-      && !recallOnlyMainEpisode
-      && completionKind !== "complete"
-      && completionKind !== "failed") {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    const persistedResolution = episode.serverFacts?.storyBeat?.selectedAction.resolution;
-    if (persistedResolution !== undefined
-      && stableResultPageJson(persistedResolution) !== stableResultPageJson(event.payload.journeyResolution)) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    const expectedFactionStanding = completionKind === "complete"
-      && journey.worldMode !== "mirror"
-      && episode.generatedTaskObjective?.kind === "choice"
-      && Boolean(signedAction.routeSelection?.factionObjectId);
-    if (journey.worldMode === "mirror"
-      && (influenceEvents.length || traceEvents.length || factionStandingEvents.length)) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
-    if (expectedFactionStanding !== (factionStandingEvents.length === 1)
-      || (factionStandingEvents[0]
-        && (factionStandingEvents[0].payload.routeId !== signedAction.routeSelection?.routeId
-          || factionStandingEvents[0].payload.factionId !== signedAction.routeSelection?.factionObjectId))) {
-      throw new Error("result_page_journey_provenance_invalid");
-    }
+  try {
+    assertPlayerJourneyView(payload.journey);
+  } catch {
+    throw new Error("result_page_player_journey_invalid");
   }
-  if (journey.worldMode === "mirror" && ["settled", "completed"].includes(journey.status)) {
-    const worldCommit = journey.worldCommit;
-    if (!worldCommit) throw new Error("result_page_journey_world_commit_invalid");
-    const markers = canonicalEpochEvents.filter((event): event is Extract<EpochEvent, {
-      readonly eventType: "journey_world_solidified";
-    }> => event.eventType === "journey_world_solidified"
-      && event.payload.journeyId === journey.journeyId);
-    if (worldCommit.status === "discarded") {
-      if (markers.length || journey.worldImpact || (journey.hiddenPrerequisites?.length ?? 0) > 0) {
-        throw new Error("result_page_journey_world_commit_invalid");
-      }
-    } else {
-      if (markers.length !== 1 || markers[0].eventId !== worldCommit.commitEventId
-        || markers[0].correlationId !== journey.correlationId) {
-        throw new Error("result_page_journey_world_commit_invalid");
-      }
-      const marker = markers[0];
-      const markerPayload = marker.payload as JourneyWorldSolidifiedPayload;
-      const expectedCommit: JourneyWorldCommit = {
-        mode: "mirror",
-        status: "solidified",
-        completionTier: markerPayload.completionTier,
-        reason: "main_completed_and_above_threshold",
-        regionId: markerPayload.regionId,
-        committedAtWorldTime: markerPayload.committedAtWorldTime ?? markerPayload.mirrorEndedAtWorldTime,
-        influenceDelta: markerPayload.influenceDelta,
-        factionStandings: markerPayload.factionStandings,
-        npcRelationships: markerPayload.npcRelationships,
-        commitEventId: marker.eventId,
-        sourceEventIds: [...markerPayload.effectEventIds, marker.eventId],
-        completionScoreBps: markerPayload.completionScoreBps,
-        canonThresholdBps: markerPayload.canonThresholdBps,
-        settlementPolicyVersion: markerPayload.settlementPolicyVersion,
-        consequenceScorePolicyVersion: markerPayload.consequenceScorePolicyVersion,
-        ...(markerPayload.strategyPolicyVersion !== undefined ? { strategyPolicyVersion: markerPayload.strategyPolicyVersion } : {}),
-        ...(markerPayload.questOfferId !== undefined ? { questOfferId: markerPayload.questOfferId } : {}),
-        ...(markerPayload.offerHash !== undefined ? { offerHash: markerPayload.offerHash } : {}),
-        settlementId: markerPayload.settlementId,
-        consequenceScoreBreakdown: markerPayload.consequenceScoreBreakdown,
-      };
-      if (stableResultPageJson(expectedCommit) !== stableResultPageJson(worldCommit)
-        || marker.payload.sourceEventIds.some((eventId) => !journey.canonicalEventIds.includes(eventId))) {
-        throw new Error("result_page_journey_world_commit_invalid");
-      }
-      const allowedEffectTypes = new Set([
-        "region_influence_changed",
-        "trace_created",
-        "agent_faction_standing_changed",
-        "npc_canonicalized",
-        "agent_npc_bond_updated",
-        "npc_memory_recorded",
-        "world_object_state_changed",
-        "hidden_prerequisite_link_changed",
-        "npc_identity_doubt",
-        "identity_viability_projected",
-        "lifetime_adjusted",
-      ]);
-      const effectEvents = marker.payload.effectEventIds.map((eventId) => eventsById.get(eventId));
-      if (effectEvents.some((event) => !event
-        || event.correlationId !== journey.correlationId
-        || !allowedEffectTypes.has(event.eventType))) {
-        throw new Error("result_page_journey_world_commit_invalid");
-      }
-      assertResultPageWorldImpactGrounding(journey, effectEvents.filter((event): event is EpochEvent => event !== undefined));
-    }
+  const publicJourneyJson = stableResultPageJson(payload.journey);
+  if (/(?:taskPlan|generatedTaskObjective|completionCriteria|stateDelta|rewardBundle|journey_reward_|continuationToken|agentId|strategy_score_modifier)/u.test(publicJourneyJson)) {
+    throw new Error("result_page_player_journey_internal_field");
   }
+  return;
 }
 
 export function buildEpochResultPagePayload(options: BuildEpochResultPagePayloadInput): EpochResultPagePayload {
@@ -1224,13 +1440,13 @@ export function buildEpochResultPagePayload(options: BuildEpochResultPagePayload
     focusHostedSession,
   });
   const regionalContext = resultPageRegionalContext(options.projection, regionId);
-  const journey = resultPageJourney(
+  const internalJourney = resultPageJourney(
     input.journeyVerification,
     options.resolveJourneyHiddenTaskSeal,
     progress.identity,
     input.phase6CompletionInput,
   );
-  if (input.journeyVerification !== undefined && !journey) {
+  if (input.journeyVerification !== undefined && !internalJourney) {
     throw new Error("result_page_journey_grounding_invalid");
   }
   const payload: Omit<EpochResultPagePayload, "receipt"> = {
@@ -1248,13 +1464,18 @@ export function buildEpochResultPagePayload(options: BuildEpochResultPagePayload
       progress,
       focusTurnCard,
       focusHostedSession,
-      journey,
+      journey: internalJourney,
     }),
     publicPages: resultPagePublicPages(progress),
     ...(regionalContext ? { regionalContext } : {}),
     ...(focusTurnCard ? { focusTurnCard } : {}),
     ...(focusHostedSession ? { focusHostedSession } : {}),
-    ...(journey ? { journey } : {}),
+    ...(internalJourney ? { journey: playerJourneyViewFromInternal(
+      internalJourney,
+      progress.identity,
+      options.projection,
+      options.prepareJourneyContinuation,
+    ) } : {}),
   };
   return {
     ...payload,

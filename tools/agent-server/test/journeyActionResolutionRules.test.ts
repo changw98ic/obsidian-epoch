@@ -77,6 +77,25 @@ test("choosing a server-bound route is a decision rather than a competence check
   assert.equal(resolution.resourceCost, undefined);
 });
 
+test("a server-safe recall records an authoritative failed decision with the real outcome", () => {
+  const resolution = resolveJourneyAction({
+    ...baseInput,
+    actionLabel: "接受召回并安全离开",
+    objectiveTitle: "完成本局主线任务",
+    successOutcomeSummary: "服务器记录身份安全离开；本次主线任务未完成。",
+    risk: "low",
+    forcedFailure: {
+      reason: "safe_recall",
+      preparationSteps: [],
+    },
+  });
+
+  assert.equal(resolution.authority, "server");
+  assert.equal(resolution.completionKind, "failed");
+  assert.equal(resolution.outcome, "failure");
+  assert.equal(resolution.summary, "服务器记录身份安全离开；本次主线任务未完成。");
+});
+
 test("completed journey preparation can make a supported medium-risk action reachable", () => {
   const resolution = resolveJourneyAction({
     ...baseInput,

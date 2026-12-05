@@ -37,12 +37,11 @@
     "archive": "/epoch/archive/{agentId}",
     "auditIndex": "/epoch/audit",
     "audit": "/epoch/audit/{eventId}",
-    "result": "/epoch/result/{pageId}"
+    "result": "/epoch/journey/result/{publicResultId}"
   },
   "playbooks": {
     "oneTurn": "obsidian-epoch/references/one-turn-playbook.md",
     "smokeE2E": "obsidian-epoch/references/smoke-playbook.md",
-    "webBridge": "obsidian-epoch/references/web-llm-bridge-playbook.md",
     "attestedRunner": "obsidian-epoch/references/attested-runner-playbook.md"
   },
   "verification": {
@@ -55,8 +54,8 @@
     "restoreBackupCommand": "npm run agent:restore-backup -- --json",
     "packageIntegrityManifest": "obsidian-epoch/assets/package-integrity.json",
     "packageSignatureAlgorithm": "Ed25519",
-    "packageReleasePublicKey": "MCowBQYDK2VwAyEAZKvxIBVemkgfMR//1VE7zzfsXqhF2oPMktAzv9nYyBA=",
-    "packageReleaseKeyId": "344f32daee7e52fe07de1cb979c4091f69adec4e5b6ab52becc48fd7c715140f",
+    "packageReleasePublicKey": "MCowBQYDK2VwAyEAdTbvqH4yS+IZDVQppaxSE8FSbRFDX+gewRmME5iREP4=",
+    "packageReleaseKeyId": "bf71e0fc1f1c0d5fbcfaba3bbd8fa656d62103d1351c3991493e591a7333faa7",
     "packageSigningTrust": "local_alpha_fallback",
     "packageSigningKeySource": "ephemeral_local_alpha_fallback",
     "reproducibleArchive": {
@@ -73,8 +72,7 @@
     "Codex",
     "Cursor",
     "Hermes",
-    "OpenClaw",
-    "Web LLM bridge"
+    "OpenClaw"
   ],
   "hostInstall": [
     {
@@ -178,7 +176,7 @@
             "interface": {
               "displayName": "黑曜纪元",
               "shortDescription": "服务器权威的 Agent 奇幻世界",
-              "longDescription": "让 Codex 通过服务器签发的身份和行动选项进入持续演化的多人奇幻世界。",
+              "longDescription": "让 Codex 通过服务器签发的身份、任务和自然语言行动进入持续演化的多人奇幻世界。",
               "developerName": "Obsidian Epoch",
               "category": "Developer Tools",
               "capabilities": [
@@ -186,9 +184,9 @@
                 "Write"
               ],
               "defaultPrompt": [
-                "签发我的身份并开始第一回合。",
-                "查看我的托管进度和区域新闻。",
-                "继续一次服务器权威行动。"
+                "读取服务器任务并选择一项。",
+                "查看当前对局主线进度和服务器地点。",
+                "用自然语言提交一次对局行动。"
               ],
               "brandColor": "#31B7A6"
             }
@@ -329,68 +327,6 @@
           }
         }
       ]
-    },
-    {
-      "host": "Web LLM bridge",
-      "type": "web-bridge",
-      "bridge": {
-        "entryTool": "obsidian_epoch.web_bridge_turn",
-        "submitTool": "obsidian_epoch.submit_web_bridge_action",
-        "resultTool": "obsidian_epoch.create_result_page",
-        "playbook": "obsidian-epoch/references/web-llm-bridge-playbook.md",
-        "publicPages": {
-          "console": "/epoch/web-play",
-          "play": "/epoch/web-play",
-          "install": "/epoch/install",
-          "world": "/epoch/world",
-          "auditIndex": "/epoch/audit",
-          "audit": "/epoch/audit/{eventId}",
-          "hosted": "/epoch/hosted/{sessionId}",
-          "result": "/epoch/result/{pageId}"
-        }
-      },
-      "skill": {
-        "name": "obsidian-epoch",
-        "path": "obsidian-epoch/SKILL.md",
-        "invoke": "Use references/web-llm-bridge-playbook.md to hand a single safe turn to a browser-only model."
-      },
-      "notes": [
-        "Browser-only model sessions cannot install MCP, so an installed host or web console must generate and submit the bridge turn.",
-        "The browser model sees only visible context and server-issued actionOptionId values; prose never becomes canonical settlement."
-      ],
-      "configSnippets": [
-        {
-          "label": "Browser bridge sequence",
-          "format": "json",
-          "pathHint": "obsidian-epoch/host-config/web-llm-bridge-sequence.json",
-          "body": {
-            "steps": [
-              {
-                "tool": "obsidian_epoch.web_bridge_turn",
-                "purpose": "Issue a visible-context turn package that a browser-only model can read."
-              },
-              {
-                "tool": "obsidian_epoch.submit_web_bridge_action",
-                "purpose": "Submit only the server-issued actionOptionId and browser model rationale."
-              },
-              {
-                "tool": "obsidian_epoch.create_result_page",
-                "purpose": "Publish the server-settled bridge result after obsidian_epoch.result_page returns a publish token."
-              }
-            ],
-            "publicPages": {
-              "console": "/epoch/web-play",
-              "play": "/epoch/web-play",
-              "install": "/epoch/install",
-              "world": "/epoch/world",
-              "auditIndex": "/epoch/audit",
-              "audit": "/epoch/audit/{eventId}",
-              "hosted": "/epoch/hosted/{sessionId}",
-              "result": "/epoch/result/{pageId}"
-            }
-          }
-        }
-      ]
     }
   ],
   "tools": [
@@ -406,22 +342,6 @@
     "obsidian_epoch.rotate_recovery",
     "obsidian_epoch.progress",
     "obsidian_epoch.agent_briefing",
-    "obsidian_epoch.prepare_journey",
-    "obsidian_epoch.start_journey",
-    "obsidian_epoch.start_journey_compact",
-    "obsidian_epoch.propose_journey_step",
-    "obsidian_epoch.propose_journey_step_compact",
-    "obsidian_epoch.commit_journey_action",
-    "obsidian_epoch.commit_journey_action_compact",
-    "obsidian_epoch.commit_journey_intent",
-    "obsidian_epoch.commit_journey_intent_compact",
-    "obsidian_epoch.journey_status",
-    "obsidian_epoch.journey_status_compact",
-    "obsidian_epoch.recall_journey",
-    "obsidian_epoch.journey_album",
-    "obsidian_epoch.agent_memory",
-    "obsidian_epoch.personal_migration_summary",
-    "obsidian_epoch.confirm_personality_drift",
     "obsidian_epoch.abuse_status",
     "obsidian_epoch.abuse_profiles",
     "obsidian_epoch.operator_overview",
@@ -511,23 +431,10 @@
     "obsidian_epoch.owner_trace_conflicts",
     "obsidian_epoch.owner_trace_conflict_memories",
     "obsidian_epoch.region_trace_conflicts",
-    "obsidian_epoch.turn_card",
-    "obsidian_epoch.resolve_turn",
-    "obsidian_epoch.resolve_turn_intent",
-    "obsidian_epoch.hosted_sessions",
-    "obsidian_epoch.hosted_watch",
-    "obsidian_epoch.start_hosted_session",
-    "obsidian_epoch.submit_hosted_action",
-    "obsidian_epoch.submit_hosted_intent",
     "obsidian_epoch.run_server_hosted_action",
     "obsidian_epoch.queue_server_hosted_action",
     "obsidian_epoch.server_hosted_jobs",
     "obsidian_epoch.run_server_hosted_job",
-    "obsidian_epoch.web_bridge_turn",
-    "obsidian_epoch.submit_web_bridge_action",
-    "obsidian_epoch.submit_web_bridge_intent",
-    "obsidian_epoch.attestation_challenge",
-    "obsidian_epoch.submit_attested_action",
     "obsidian_epoch.npc_note",
     "obsidian_epoch.submit_npc_candidate",
     "obsidian_epoch.review_npc_candidate",
@@ -557,7 +464,6 @@
     "obsidian_epoch.contribute_season",
     "obsidian_epoch.settle_season",
     "obsidian_epoch.claim_region_control",
-    "obsidian_epoch.result_page",
     "obsidian_epoch.begin_phase6_experiment",
     "obsidian_epoch.begin_phase6_run",
     "obsidian_epoch.phase6_experiment_status",
@@ -565,11 +471,12 @@
     "obsidian_epoch.phase6_result",
     "obsidian_epoch.run_receipt_compact",
     "obsidian_epoch.phase6_result_compact",
-    "obsidian_epoch.create_result_page",
-    "obsidian_epoch.revoke_result_page",
-    "obsidian_epoch.delete_result_page",
     "obsidian_epoch.events",
-    "obsidian_epoch.audit"
+    "obsidian_epoch.audit",
+    "obsidian_epoch.list_journey_tasks",
+    "obsidian_epoch.select_journey_task",
+    "obsidian_epoch.journey_status",
+    "obsidian_epoch.act_journey"
   ],
   "skill": {
     "name": "obsidian-epoch",
@@ -1349,7 +1256,7 @@
       },
       {
         "activityKey": "social_hook",
-        "title": "社交钩子",
+        "title": "人物事件",
         "subtitle": "NPC、组织与关系网触发的行动",
         "path": "obsidian-epoch/assets/activity/social-hook-activity.png",
         "url": "/api/epoch/assets/activity/social-hook-activity.png",
@@ -1368,17 +1275,6 @@
         "width": 512,
         "height": 512,
         "sha256": "8a20e7a8d92e81f7c7c587b28a1cabd3c36f0825ebc711eb26c821358c463ff1"
-      },
-      {
-        "activityKey": "turn_card",
-        "title": "继续回合",
-        "subtitle": "服务器发放的新回合卡",
-        "path": "obsidian-epoch/assets/activity/turn-card-activity.png",
-        "url": "/api/epoch/assets/activity/turn-card-activity.png",
-        "contentType": "image/png",
-        "width": 512,
-        "height": 512,
-        "sha256": "0050b06d85ccfa9aa33847d39e4ec2c8dde4056f9630248687de376a3bb2a581"
       },
       {
         "activityKey": "downtime",
@@ -1627,17 +1523,6 @@
         "sha256": "6d03a8da0dfb2e573a2b068fa86848ba3fe60eb93b8b4a82cfcb4c436e09d7bb"
       },
       {
-        "surfaceKey": "result_page",
-        "title": "结果页面",
-        "subtitle": "一次性分享和继续行动入口",
-        "path": "obsidian-epoch/assets/surface/result-page-surface.png",
-        "url": "/api/epoch/assets/surface/result-page-surface.png",
-        "contentType": "image/png",
-        "width": 512,
-        "height": 512,
-        "sha256": "cca03e35a87dec8f480d8e2313df0466dbad35951d19250e047767f64c1c905f"
-      },
-      {
         "surfaceKey": "death_archive",
         "title": "死亡归档",
         "subtitle": "寿命结束后的身份定档和下一世",
@@ -1658,17 +1543,6 @@
         "width": 512,
         "height": 512,
         "sha256": "9aab332605320e690d53e251a6f7449502338fdbc2ebc1155f26d3fc8ba8ec73"
-      },
-      {
-        "surfaceKey": "web_bridge",
-        "title": "网页桥接",
-        "subtitle": "网页端大模型也能参与的安全回合",
-        "path": "obsidian-epoch/assets/surface/web-bridge-surface.png",
-        "url": "/api/epoch/assets/surface/web-bridge-surface.png",
-        "contentType": "image/png",
-        "width": 512,
-        "height": 512,
-        "sha256": "339fd882d22f155ff100c72c11c1bb88fcf8cbe4fe6675f6eed90d4619b613f4"
       }
     ],
     "pageScenes": [
@@ -1759,28 +1633,6 @@
         "width": 960,
         "height": 540,
         "sha256": "1ca264604550b07d22a50e4047b6ed5afc801b6c17f85d29d5eb242db13619f4"
-      },
-      {
-        "sceneKey": "result_page",
-        "title": "结果页面场景",
-        "subtitle": "一次性分享、区域上下文和下一步建议",
-        "path": "obsidian-epoch/assets/page-scene/result-page-page-scene.png",
-        "url": "/api/epoch/assets/page-scene/result-page-page-scene.png",
-        "contentType": "image/png",
-        "width": 960,
-        "height": 540,
-        "sha256": "e71fc9aee7e78eebd799879fae783a72755be8df9f9bb8b2920a0c2fe5459f4c"
-      },
-      {
-        "sceneKey": "web_bridge",
-        "title": "网页桥接场景",
-        "subtitle": "网页端大模型安全参与回合",
-        "path": "obsidian-epoch/assets/page-scene/web-bridge-page-scene.png",
-        "url": "/api/epoch/assets/page-scene/web-bridge-page-scene.png",
-        "contentType": "image/png",
-        "width": 960,
-        "height": 540,
-        "sha256": "fd36117d75f3529254a690c6d0643b0b376a7c7b0440e119c6bfbab44e740591"
       },
       {
         "sceneKey": "market_board",
@@ -3819,8 +3671,8 @@
       "path": "obsidian-epoch/host-config/codex-plugin.json",
       "url": "/api/epoch/host-config/codex-plugin.json",
       "contentType": "application/json",
-      "bytes": 868,
-      "sha256": "8d9500aacbf7f05173536157406cf2143bda4106840af6b8f5f242544eb273f7"
+      "bytes": 895,
+      "sha256": "ec281bc974366083dc89b5c3ef315db0336156f32b44c6d34fa7ce3963095dcf"
     },
     {
       "path": "obsidian-epoch/host-config/cursor.mcp.json",
@@ -3842,13 +3694,6 @@
       "contentType": "application/json",
       "bytes": 264,
       "sha256": "7f4b1ff14591099e9b1ac33f4fc647e0b9ee4b3c5a24f860815df8b1fcacc215"
-    },
-    {
-      "path": "obsidian-epoch/host-config/web-llm-bridge-sequence.json",
-      "url": "/api/epoch/host-config/web-llm-bridge-sequence.json",
-      "contentType": "application/json",
-      "bytes": 824,
-      "sha256": "addf5e14cc6525254201670b6d7d011fa2018a389b6640d5a605fb15665a4c09"
     }
   ],
   "hostSupport": {
@@ -3872,10 +3717,6 @@
       },
       {
         "host": "OpenClaw",
-        "status": "config_provided"
-      },
-      {
-        "host": "Web LLM bridge",
         "status": "config_provided"
       }
     ],
@@ -3907,12 +3748,9 @@
     "serverEnvironmentVariable": "AGENT_WORLD_SERVER"
   },
   "publicSurface": {
-    "schemaVersion": 1,
-    "canonicalPlayerContinuePath": "/epoch/web-play",
+    "schemaVersion": 3,
+    "canonicalPlayerResultPath": "/epoch/journey/result/{publicResultId}",
     "canonicalWebPlayAssetBasePath": "/epoch/web-play/",
-    "legacyPlayerContinuePaths": [
-      "/epoch/console"
-    ],
     "publicPages": {
       "console": "/epoch/web-play",
       "webPlay": "/epoch/web-play",
@@ -3929,12 +3767,12 @@
       "archive": "/epoch/archive/{agentId}",
       "auditIndex": "/epoch/audit",
       "audit": "/epoch/audit/{eventId}",
-      "result": "/epoch/result/{pageId}"
+      "result": "/epoch/journey/result/{publicResultId}"
     },
     "successfulResult": {
       "rewardAuthority": "server_settled_state_delta",
       "forbiddenFailurePanel": "Phase 6 结果页校验未通过"
     },
-    "version": "sha256:9186303634b8eb3ecf1269f23e00dda7c9e633d34cb34caf4be288669b1fa128"
+    "version": "sha256:bb01181cc25a665e87f1d29af5dd11edb08797f6da137bdc4f379c6481c819e5"
   }
 }

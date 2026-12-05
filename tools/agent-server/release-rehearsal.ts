@@ -225,7 +225,10 @@ export async function runEpochReleaseRehearsal(options: ReleaseRehearsalOptions 
     expectedConsoleMediaBaseUrl: options.expectedConsoleMediaBaseUrl,
   });
   const operatorOverview = await verifyOperatorOverview(serverBase, operatorKey);
-  const expectedResultPageId = resultPageIdFromUrl(installSmoke.resultPageUrl);
+  // v1 public Journey results are immutable rows, not legacy result-page
+  // records.  Recovery hydration still verifies the issued identity; the
+  // public result URL is checked by install-smoke itself.
+  const expectedResultPageId = undefined;
   let recoveryDrill = await runSqliteRecoveryDrill({
     sqlitePath,
     expectedAgentId: installSmoke.agentId,
@@ -324,17 +327,16 @@ export async function runEpochReleaseRehearsal(options: ReleaseRehearsalOptions 
       mode: installSmoke.mode,
       via: installSmoke.via,
       agentId: installSmoke.agentId,
-      resultPageUrl: installSmoke.resultPageUrl,
-      webBridgeDeliveryTrust: installSmoke.webBridgeDeliveryTrust,
-      webBridgePostResultMutationRejected: installSmoke.webBridgePostResultMutationRejected,
+      journeyResultUrl: installSmoke.journeyResultUrl,
+      journeyResultEndReason: installSmoke.journeyResultEndReason,
+      journeyTerminalMutationRejected: installSmoke.journeyTerminalMutationRejected,
       publicSurfaceVersion: installSmoke.publicSurfaceVersion,
       publicSurfaceManifestVerified: installSmoke.publicSurfaceManifestVerified,
       publicSurfacePackageVerified: installSmoke.publicSurfacePackageVerified,
       installPageVerified: installSmoke.installPageVerified,
-      resultPagePublicSurfaceVerified: installSmoke.resultPagePublicSurfaceVerified,
-      webBridgeResultPagePublicSurfaceVerified: installSmoke.webBridgeResultPagePublicSurfaceVerified,
-      agentDecisionFactsVerified: installSmoke.agentDecisionFactsVerified,
-      worldPageVerified: installSmoke.worldPageVerified,
+      journeyResultHtmlStatus: installSmoke.journeyResultHtmlStatus,
+      journeyResultJsonStatus: installSmoke.journeyResultJsonStatus,
+      journeyLegacyToolRejected: installSmoke.journeyLegacyToolRejected,
       packageSigningTrust: installSmoke.packageSigningTrust,
       packageReleaseKeyId: installSmoke.packageReleaseKeyId,
       releaseKeyPinned: installSmoke.releaseKeyPinned,

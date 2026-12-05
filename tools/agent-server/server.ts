@@ -40,12 +40,12 @@ async function main() {
   };
   let persistence: Awaited<ReturnType<typeof createAgentPersistenceFromEnv>> | undefined;
   try {
-  persistence = await createAgentPersistenceFromEnv(process.env);
-  reportStartupStage("persistence_ready");
-  const playerMcpAccessTokens = startupConfig.mcpPlayerTokenJsonlPath
-    ? await PlayerMcpAccessTokenStore.open({ jsonlPath: startupConfig.mcpPlayerTokenJsonlPath })
-    : undefined;
-  reportStartupStage("player_mcp_ready");
+    persistence = await createAgentPersistenceFromEnv(process.env);
+    reportStartupStage("persistence_ready");
+    const playerMcpAccessTokens = startupConfig.mcpPlayerTokenJsonlPath
+      ? await PlayerMcpAccessTokenStore.open({ jsonlPath: startupConfig.mcpPlayerTokenJsonlPath })
+      : undefined;
+    reportStartupStage("player_mcp_ready");
   // PR10: Non-blocking server AI warmup (does not block startup)
   const serverQuestAi = new ServerQuestAi({ providers: buildProviderChain() });
   let serverModelAdapter: ReturnType<typeof createModelAdapterFromEnv>;
@@ -232,6 +232,7 @@ async function main() {
     },
     worldMemorySearch: worldMemory?.search,
     worldKnowledgeSearch: worldMemory?.searchKnowledge,
+    ...(serverModelAdapter ? { modelAdapter: serverModelAdapter } : {}),
   });
   reportStartupStage("http_ready");
   if (persistenceGuard.failed) {

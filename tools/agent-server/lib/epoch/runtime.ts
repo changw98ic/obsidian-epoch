@@ -219,8 +219,14 @@ import {
 import {
   type EpochResultPageRunSummary,
 } from "./resultRunSummary.ts";
+import type { PlayerJourneyView } from "./playerJourneyView.ts";
 import { createResultPageRuntimeStore } from "./resultPageRuntimeStore.ts";
 import { buildEpochResultPagePayload } from "./resultPagePayloadRules.ts";
+import {
+  DEFAULT_JOURNEY_CONTINUATION_SESSION_TTL_MS,
+  type JourneyContinuationService,
+  type PreparedJourneyContinuation,
+} from "./journeyContinuationSession.ts";
 import {
   type EpochResultPageRegionalContext,
 } from "./resultPageContextRules.ts";
@@ -612,6 +618,7 @@ export interface EpochRuntimeOptions extends EpochGameCoreOptions {
   /** Optional server-side model used only to parse player language. */
   readonly modelAdapter?: ModelAdapter;
   readonly initialResultPages?: readonly EpochSharedResultPage[];
+  readonly journeyContinuationService?: JourneyContinuationService;
   readonly resolveJourneyHiddenTaskSeal?: JourneyHiddenTaskSealResolver;
   readonly phase6RunAssemblyRepository?: JourneyRunReceiptRepositoryAdapter;
   readonly phase6RunAssemblyRuntime?: EpochPhase6RunAssemblyRuntime;
@@ -1122,10 +1129,12 @@ export interface EpochResultPagePayload {
   readonly regionalContext?: EpochResultPageRegionalContext;
   readonly focusTurnCard?: EpochTurnCard;
   readonly focusHostedSession?: EpochHostedSession;
-  readonly journey?: EpochResultPageJourney;
+  /** Version 3 is the sole public Journey result representation. */
+  readonly journey?: PlayerJourneyView;
 }
 
-export interface EpochResultPageJourneyEpisode {
+/** Internal source record used to build the public PlayerJourneyView. Never serialize this type. */
+export interface EpochInternalResultPageJourneyEpisode {
   readonly episodeId: string;
   readonly title: string;
   readonly outcomeKey: string;
@@ -1143,7 +1152,8 @@ export interface EpochResultPageJourneyEpisode {
   };
 }
 
-export interface EpochResultPageJourney {
+/** Internal source record used to build the public PlayerJourneyView. Never serialize this type. */
+export interface EpochInternalResultPageJourney {
   readonly journeyId: string;
   readonly correlationId: string;
   readonly status: string;
@@ -1153,7 +1163,7 @@ export interface EpochResultPageJourney {
   readonly worldCommit?: import("./journeyRules.ts").JourneyWorldCommit;
   readonly startedAtWorldTime?: string;
   readonly dueAtWorldTime?: string;
-  readonly episodes: readonly EpochResultPageJourneyEpisode[];
+  readonly episodes: readonly EpochInternalResultPageJourneyEpisode[];
   readonly canonicalEventIds: readonly string[];
   readonly taskPlan?: import("./journeyGeneratedTaskRules.ts").JourneyGeneratedTaskPlan;
   readonly mission?: import("./journeyMissionReadModel.ts").JourneyMission;
@@ -1170,6 +1180,8 @@ export interface EpochResultPageJourney {
   // ── PR8: result-page-only settlement payload (settled/completed) ────────
   /** Settlement decision artifact. Present only when journey.status is 'settled' or 'completed'. */
   readonly settlement?: {
+    /** Canonical grade produced once by deriveJourneyGrade. */
+    readonly grade: import("./journeySettlementRules.ts").JourneyGradeDecision;
     readonly score?: {
       readonly breakdown?: {
         readonly resultScoreBps: number;
@@ -1198,7 +1210,6 @@ export interface EpochResultPageJourney {
       readonly policyVersion: number;
       readonly computedAt: string;
     };
-    readonly tier?: string;
     readonly reward?: {
       readonly tier: string;
       readonly baseBundleRef: string;
@@ -1625,6 +1636,7 @@ export function createEpochRuntime(options: EpochRuntimeOptions = {}) {
     initialPages: options.initialResultPages || [],
     canonicalEpochEvents: () => core.project().events,
     resolveJourneyHiddenTaskSeal: options.resolveJourneyHiddenTaskSeal,
+    journeyContinuationService: options.journeyContinuationService,
     assertExplorerAuth: explorerAuthRuntime.assertExplorerAuth,
     assertOperatorKey,
     assertCreateAllowed: (input) => assertAbuseAllowed(input, { allowRestrictedScore: true }),
@@ -3816,16 +3828,35 @@ export function createEpochRuntime(options: EpochRuntimeOptions = {}) {
     serverHostedJobs: serverHostedRuntime.jobs,
     runServerHostedJob: serverHostedRuntime.runJob,
     resultPage: (input: AnyRecord = {}): EpochResultPageDraft => {
+      const generatedAt = serverIsoTime(clock);
+      let preparedContinuation: PreparedJourneyContinuation | undefined;
       const payload = buildEpochResultPagePayload({
         projection: core.project(),
         input,
-        generatedAt: serverIsoTime(clock),
+        generatedAt,
         maxDowntimeSeconds: options.maxDowntimeSeconds,
         resolveJourneyHiddenTaskSeal: options.resolveJourneyHiddenTaskSeal,
+        prepareJourneyContinuation: (continuationInput) => {
+          const service = options.journeyContinuationService;
+          if (!service) throw new Error("journey_continuation_service_required");
+          if (preparedContinuation) throw new Error("journey_continuation_prepare_duplicate");
+          preparedContinuation = service.prepareSession({
+            ...continuationInput,
+            expiresAt: new Date(
+              Date.parse(generatedAt) + DEFAULT_JOURNEY_CONTINUATION_SESSION_TTL_MS,
+            ).toISOString(),
+          });
+          return Object.freeze({
+            publicId: preparedContinuation.continuationId,
+            resumePath: `/epoch/continue/${preparedContinuation.continuationId}`,
+            expiresAt: preparedContinuation.expiresAt,
+            actionLabel: "复制续局信息" as const,
+          });
+        },
       });
       return {
         ...payload,
-        publishToken: resultPageRuntime.issuePublishToken(input, payload),
+        publishToken: resultPageRuntime.issuePublishToken(input, payload, preparedContinuation),
       };
     },
     createResultPage: resultPageRuntime.createFromPublishToken,

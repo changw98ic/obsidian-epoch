@@ -13,6 +13,7 @@ export const SECRET_FIELD_NAMES = [
   "operatorKey",
   "publishToken",
   "recoveryCode",
+  "resumeContext",
   "shareToken",
 ] as const;
 

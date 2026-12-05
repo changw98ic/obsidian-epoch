@@ -319,7 +319,7 @@ export function recordJourneyWorldCommit(input: RecordJourneyWorldCommitInput): 
       throw new Error("journey_world_commit_threshold_inconsistent");
     }
   } else {
-    if (worldCommit.completionTier !== "未及格"
+    if ((worldCommit.reason === "main_incomplete" && worldCommit.completionTier !== "未及格")
       || (worldCommit.reason !== "below_canon_threshold" && worldCommit.reason !== "main_incomplete")
       || worldCommit.commitEventId
       || worldCommit.sourceEventIds.length

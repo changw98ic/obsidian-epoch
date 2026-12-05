@@ -447,6 +447,11 @@ function assertServerFacts(input: ServerJourneyEpisodeFacts): void {
   }
   if (input.storyBeat) {
     const beat = input.storyBeat;
+    const safeRecall = beat.phase === "main"
+      && beat.selectedAction.optionKey === "recall_without_objective"
+      && beat.selectedAction.taskObjectiveId === undefined
+      && beat.selectedAction.completionKind === "failed"
+      && beat.selectedAction.resolution?.completionKind === "failed";
     const agentName = input.allowedEntities.find((entity) => entity.kind === "agent")?.displayName;
     const phaseLabel = { arrival: "抵达", main: "行动", side: "支线", return: "返程" }[beat.phase];
     const expectedFact = agentName
@@ -464,8 +469,8 @@ function assertServerFacts(input: ServerJourneyEpisodeFacts): void {
       || (beat.selectedAction.optionKey !== undefined && !nonEmpty(beat.selectedAction.optionKey))
       || (beat.selectedAction.intent !== undefined && !nonEmpty(beat.selectedAction.intent))
       || (beat.selectedAction.risk !== undefined && !["low", "medium", "high"].includes(beat.selectedAction.risk))
-      || ((beat.selectedAction.taskObjectiveId === undefined)
-        !== (beat.selectedAction.completionKind === undefined))
+      || (!safeRecall && ((beat.selectedAction.taskObjectiveId === undefined)
+        !== (beat.selectedAction.completionKind === undefined)))
       || (beat.selectedAction.taskObjectiveId !== undefined
         && (!nonEmpty(beat.selectedAction.taskObjectiveId)
           || !["main", "side"].includes(beat.phase)))

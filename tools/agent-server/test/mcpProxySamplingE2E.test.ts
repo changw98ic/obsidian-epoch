@@ -5,6 +5,10 @@ import readline from "node:readline";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createSequentialEpochIdFactory } from "../lib/epoch/protocol.ts";
+import {
+  createInMemoryJourneyContinuationStore,
+  createJourneyContinuationService,
+} from "../lib/epoch/journeyContinuationSession.ts";
 import { createAgentHttpServer } from "../lib/httpServer.ts";
 import { createAgentWorldRuntime } from "../lib/mcpRuntimeCore.ts";
 import { PlayerMcpAccessTokenStore } from "../lib/playerMcpAccessTokenStore.ts";
@@ -13,7 +17,18 @@ import { createPhase6InMemoryStores } from "./phase6InMemoryStores.ts";
 test("local Host enrolls through the package proxy before completing remote Streamable HTTP Sampling", async () => {
   let realNow = "2026-07-12T00:00:00.000Z";
   let worldNow = "2026-01-01T08:00:00.000Z";
+  let continuationSequence = 0;
   const phase6Stores = createPhase6InMemoryStores();
+  const journeyContinuationService = createJourneyContinuationService({
+    store: createInMemoryJourneyContinuationStore(),
+    signingKey: {
+      keyId: "proxy-sampling-continuation-v1",
+      secret: "proxy-sampling-continuation-signing-key-0123456789",
+    },
+    now: () => realNow,
+    publicIdFactory: () => `continue_proxy_sampling_${String(++continuationSequence).padStart(24, "0")}`,
+    claimIdFactory: () => `claim_proxy_sampling_${String(continuationSequence).padStart(24, "0")}`,
+  });
   const runtime = createAgentWorldRuntime({
     epoch: {
       idFactory: createSequentialEpochIdFactory("proxy_sampling"),
@@ -21,6 +36,7 @@ test("local Host enrolls through the package proxy before completing remote Stre
       phase6JourneyContextStore: phase6Stores.phase6JourneyContextStore,
       phase6ExperimentStore: phase6Stores.phase6ExperimentStore,
       phase6RagTraceStore: phase6Stores.phase6RagTraceStore,
+      journeyContinuationService,
     },
     journey: {
       now: () => realNow,
@@ -32,6 +48,7 @@ test("local Host enrolls through the package proxy before completing remote Stre
     runtime,
     health: { store: { kind: "sqlite", sqlitePath: ":memory:" } },
     playerMcpAccessTokens,
+    journeyContinuationService,
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -159,14 +176,16 @@ test("local Host enrolls through the package proxy before completing remote Stre
     const verification = await fetch(`${baseUrl}${verificationUrl}`);
     assert.equal(verification.status, 200);
     const verificationHtml = await verification.text();
-    assert.match(verificationHtml, /这是一份面向玩家的完整故事/);
-    assert.match(verificationHtml, /完整故事报告/);
+    assert.match(verificationHtml, /黑曜纪元 · Journey 结算/);
+    assert.match(verificationHtml, /选择与因果/);
     assert.doesNotMatch(verificationHtml, /从旅途中寄来|历程时间线/);
     assert.doesNotMatch(verificationHtml, /Phase 6 结果页校验未通过|PHASE6_RESULT_PAGE_INPUT_MISSING/);
-    assert.doesNotMatch(verificationHtml, /<em>奖励<\/em><b>无公开奖励/);
+    assert.match(verificationHtml, /完整结算/);
+    assert.doesNotMatch(verificationHtml, /journey_reward_|rewardBundle|generatedTaskObjective|completionCriteria/);
     assert.match(verificationHtml, /<meta name="obsidian-epoch-public-surface" content="sha256:[a-f0-9]{64}">/);
-    assert.match(verificationHtml, /href="\/epoch\/web-play">\s*<b>MCP 观察<\/b>/);
-    assert.match(verificationHtml, /依据自己的计划决定行动/);
+    assert.equal((verificationHtml.match(/<button\b[^>]*data-continuation-copy/gu) || []).length, 1);
+    assert.match(verificationHtml, /复制续局信息/);
+    assert.doesNotMatch(verificationHtml, /\/epoch\/web-play\?continuation=|继续当前身份|带着本局结论继续/);
     assert.doesNotMatch(verificationHtml, /调用 obsidian_epoch\.(turn_card|set_downtime)/);
     assert.doesNotMatch(verificationHtml, /服务器推荐/);
     assert.doesNotMatch(verificationHtml, /恢复身份后继续派遣或托管/);

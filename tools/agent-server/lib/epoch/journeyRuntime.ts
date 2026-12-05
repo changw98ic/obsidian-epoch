@@ -332,6 +332,18 @@ function isGroundedJourneyEpisode(
       && episode.settlement?.taskObjective?.objectiveId === objectiveId
       && episode.settlement.taskObjective.completionKind === completionKind;
   }
+  if (recallOnlyMainEpisode) {
+    const resolution = event.payload.journeyResolution;
+    return signedAction.taskObjectiveId === undefined
+      && resolution?.authority === "server"
+      && resolution.completionKind === "failed"
+      && resolution.summary === event.payload.outcomeSummary
+      && beat.selectedAction.completionKind === "failed"
+      && JSON.stringify(beat.selectedAction.resolution) === JSON.stringify(resolution)
+      && influenceEvents.length === 0
+      && traceEvents.length === 0
+      && factionStandingEvents.length === 0;
+  }
   return influenceEvents.length === 0
     && factionStandingEvents.length === 0
     && beat.selectedAction.taskObjectiveId === undefined

@@ -27,6 +27,7 @@ import {
   replaySettlement,
   TIER_THRESHOLDS_V1,
 } from "../lib/epoch/journeySettlementDecision.ts";
+import { makeCompleteJourneyGradeEvidence } from "./support/journeyGradeTestFixture.ts";
 
 /**
  * PR4 journeySettlementDecision tests.
@@ -51,6 +52,12 @@ function makeBaseCtx(overrides: Partial<SettlementContext> = {}): SettlementCont
     hiddenObjectiveIds: ["hidden_001"],
     mainLineSucceeded: true,
     hiddenComplete: true,
+    gradeEvidence: makeCompleteJourneyGradeEvidence({
+      mainObjectiveIds: ["main_001", "main_002"],
+      sideObjectiveIds: ["side_001"],
+      mainCompleted: overrides.mainLineSucceeded ?? true,
+      executionQualityBps: overrides.resultComponentInputs?.executionQualityBps ?? 10_000,
+    }),
     actionResolutions: [
       { actionEventId: "evt_action_001", resultKind: "combat", succeeded: true },
     ],
@@ -103,8 +110,8 @@ test("TIER_THRESHOLDS_V1 placeholder constants match the spec", () => {
   assert.equal(TIER_THRESHOLDS_V1.未及格_MAX, 4_000);
   assert.equal(TIER_THRESHOLDS_V1.及格_MAX, 5_500);
   assert.equal(TIER_THRESHOLDS_V1.良好_MAX, 7_000);
-  assert.equal(TIER_THRESHOLDS_V1.优秀_MAX, 8_500);
-  assert.equal(TIER_THRESHOLDS_V1.惊世_MIN, 8_500);
+  assert.equal(TIER_THRESHOLDS_V1.优秀_MAX, 9_400);
+  assert.equal(TIER_THRESHOLDS_V1.惊世_MIN, 9_400);
 });
 
 test("tier = 未及格 when mainLineSucceeded=false, regardless of score", () => {
@@ -114,6 +121,36 @@ test("tier = 未及格 when mainLineSucceeded=false, regardless of score", () =>
   assert.equal(decision.hiddenClamp.applied, true);
   assert.equal(decision.hiddenClamp.reason, "main_incomplete");
   assert.equal(decision.hiddenClamp.tierCap, "未及格");
+});
+
+test("settlement rejects physical main-line state that conflicts with grade evidence", () => {
+  const ctx = makeBaseCtx({ mainLineSucceeded: false });
+  const inconsistent: SettlementContext = {
+    ...ctx,
+    gradeEvidence: makeCompleteJourneyGradeEvidence({
+      mainObjectiveIds: ["main_001", "main_002"],
+      sideObjectiveIds: ["side_001"],
+    }),
+  };
+  assert.throws(
+    () => deriveSettlementDecision(inconsistent, buildConsequenceScore(inconsistent)),
+    /journey_grade_main_line_conflict:false:true/,
+  );
+});
+
+test("settlement rejects execution quality that conflicts with grade evidence", () => {
+  const ctx = makeBaseCtx();
+  const inconsistent: SettlementContext = {
+    ...ctx,
+    gradeEvidence: {
+      ...ctx.gradeEvidence,
+      executionQualityBps: 9_999,
+    },
+  };
+  assert.throws(
+    () => deriveSettlementDecision(inconsistent, buildConsequenceScore(inconsistent)),
+    /journey_grade_execution_quality_conflict:10000:9999/,
+  );
 });
 
 test("tier = 未及格 when totalBps < 4000 even if main succeeded", () => {
@@ -213,7 +250,7 @@ test("tier = 良好 in 5500..7000 range", () => {
   assert.equal(decision.tier, "良好");
 });
 
-test("tier = 优秀 in 7000..8500 range", () => {
+test("tier = 优秀 in 7000..9400 range", () => {
   const decision = makeDecision({
     resultComponentInputs: {
       mainCompletionBps: 8_000,
@@ -225,56 +262,75 @@ test("tier = 优秀 in 7000..8500 range", () => {
   });
   // 8000*0.6 + 8000*0.2 + 8000*0.2 = 8000.
   assert.equal(decision.score.breakdown.totalBps, 8_000);
-  assert.equal(decision.tier, "优秀"); // 7000..8500 → 优秀
-  // hiddenComplete=true so no clamp; tier stays 优秀 because score < 8500.
+  assert.equal(decision.tier, "优秀");
+  // Grade stays 优秀 because the score is below the 9400 qualification gate.
   assert.equal(decision.hiddenClamp.applied, false);
 });
 
-test("tier = 优秀 in 7000..8500 range OR when hidden incomplete caps at 优秀", () => {
-  // Score above 惊世_MIN but hidden incomplete → cap at 优秀.
+test("legacy hiddenComplete audit state does not re-derive the canonical grade", () => {
   const decision = makeDecision({ hiddenComplete: false });
   assert.equal(decision.score.breakdown.totalBps, 10_000);
-  assert.equal(decision.tier, "优秀");
+  assert.equal(decision.tier, "惊世");
+  assert.equal(decision.grade.tier, "惊世");
   assert.equal(decision.hiddenClamp.applied, true);
   assert.equal(decision.hiddenClamp.reason, "hidden_incomplete");
   assert.equal(decision.hiddenClamp.tierCap, "优秀");
 });
 
-test("tier = 惊世 requires hiddenComplete AND totalBps >= 8500 (Hard constraint 3)", () => {
+test("tier = 惊世 requires totalBps >= 9400 and complete evidence-backed eligibility", () => {
   const decision = makeDecision();
   assert.equal(decision.score.breakdown.totalBps, 10_000);
   assert.equal(decision.score.hiddenComplete, true);
   assert.equal(decision.tier, "惊世");
 });
 
-test("惊世 reachable when totalBps >= 8500 AND hiddenComplete", () => {
+test("惊世 reachable at totalBps >= 9400 with complete evidence", () => {
   const decision = makeDecision({
     resultComponentInputs: {
-      mainCompletionBps: 9_000,
+      mainCompletionBps: 9_500,
       bonusMainCompletionBps: 0,
-      sideCompletionBps: 9_000,
-      executionQualityBps: 9_000,
+      sideCompletionBps: 9_500,
+      executionQualityBps: 9_500,
       penaltyBps: 0,
     },
   });
-  // totalBps = 9000 >= 8500, hiddenComplete=true → 惊世.
-  assert.equal(decision.score.breakdown.totalBps, 9_000);
+  assert.equal(decision.score.breakdown.totalBps, 9_500);
   assert.equal(decision.tier, "惊世");
 });
 
-test("惊世 unreachable when totalBps in 8500+ range but hidden incomplete (cap to 优秀)", () => {
+test("惊世 unreachable when an unlocked main objective is incomplete", () => {
   const decision = makeDecision({
-    hiddenComplete: false,
     resultComponentInputs: {
-      mainCompletionBps: 9_000,
+      mainCompletionBps: 9_600,
       bonusMainCompletionBps: 0,
-      sideCompletionBps: 9_000,
-      executionQualityBps: 9_000,
+      sideCompletionBps: 9_600,
+      executionQualityBps: 9_600,
       penaltyBps: 0,
     },
+    gradeEvidence: {
+      ...makeCompleteJourneyGradeEvidence({
+        mainObjectiveIds: ["main_001", "main_002"],
+        sideObjectiveIds: ["side_001"],
+        executionQualityBps: 9_600,
+      }),
+      objectives: [
+        ...makeCompleteJourneyGradeEvidence({
+          mainObjectiveIds: ["main_001", "main_002"],
+          sideObjectiveIds: ["side_001"],
+          executionQualityBps: 9_600,
+        }).objectives,
+        {
+          objectiveId: "main_bonus_unlocked",
+          kind: "unlocked_main",
+          applicable: true,
+          completed: false,
+          evidenceRefs: ["evidence:objective:main_bonus_unlocked"],
+        },
+      ],
+    },
   });
-  assert.equal(decision.score.breakdown.totalBps, 9_000);
-  assert.equal(decision.tier, "优秀"); // capped from 惊世
+  assert.equal(decision.score.breakdown.totalBps, 9_600);
+  assert.equal(decision.tier, "优秀");
 });
 
 test("惊世 unreachable when totalBps in 优秀 range with hidden complete", () => {
@@ -293,13 +349,11 @@ test("惊世 unreachable when totalBps in 优秀 range with hidden complete", ()
   assert.equal(decision.hiddenClamp.applied, false);
 });
 
-test("tier is derived EXACTLY ONCE in deriveSettlementDecision (no double-clamp)", () => {
-  // The decision's tier equals the clamp-applied raw tier. The clamp is
-  // recorded on hiddenClamp (from buildConsequenceScore) AND on the
-  // decision; both must agree.
+test("tier is derived exactly once and shared by grade, reward, and decision", () => {
   const decision = makeDecision({ hiddenComplete: false });
-  assert.equal(decision.tier, decision.score.hiddenClamp.tierCap);
-  assert.equal(decision.hiddenClamp.tierCap, decision.score.hiddenClamp.tierCap);
+  assert.equal(decision.tier, decision.grade.tier);
+  assert.equal(decision.reward.tier, decision.grade.tier);
+  assert.notEqual(decision.tier, decision.score.hiddenClamp.tierCap);
 });
 
 // ---------------------------------------------------------------------------
@@ -326,7 +380,7 @@ test("reward modifier multiplier = 5000 at totalBps=4000 (floor)", () => {
   assert.equal(decision.tier, "及格");
   assert.equal(decision.reward.modifier.multiplierBps, REWARD_MULTIPLIER_FLOOR_BPS);
   assert.equal(decision.reward.modifier.modifierBps, -5_000);
-  assert.equal(decision.reward.modifier.reason, "strategy_score_modifier");
+  assert.equal(decision.reward.modifier.reason, "journey_grade");
 });
 
 test("reward modifier multiplier = 15000 at totalBps=10000 (cap)", () => {
@@ -394,7 +448,7 @@ test("reward itemGrants preserve base quantity; rarity bumps when multiplier >= 
   assert.equal(decision.reward.itemGrants[0]!.rarityTier, 3); // bumped to legendary (cap)
 });
 
-test("reward itemGrants cap bump within tier (优秀 cannot reach legendary)", () => {
+test("reward itemGrants cap bump within tier (low-risk 优秀 cannot reach legendary)", () => {
   assert.equal(ITEM_RARITY_CAP_BY_TIER.优秀, 2);
   // Force 优秀 tier via hidden incomplete clamp + high score.
   const baseBundle: BaseRewardBundle = {
@@ -403,8 +457,12 @@ test("reward itemGrants cap bump within tier (优秀 cannot reach legendary)", (
     items: [{ itemId: "item_relic_001", quantity: 1, baseRarityTier: 1 }],
   };
   const decision = makeDecision({
-    hiddenComplete: false, // caps tier at 优秀
     baseRewardBundle: baseBundle,
+    gradeEvidence: makeCompleteJourneyGradeEvidence({
+      mainObjectiveIds: ["main_001", "main_002"],
+      sideObjectiveIds: ["side_001"],
+      risk: "low",
+    }),
   });
   assert.equal(decision.tier, "优秀");
   assert.equal(decision.reward.modifier.multiplierBps, 15_000); // 1.5x at 10k

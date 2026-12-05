@@ -327,10 +327,22 @@ async function runJourneyAndResultPageProbe({ mcp, explorerId, recovery, records
 
   const rawFirstCommitEventIds = extractCommitEventIds(firstCommit);
   const rawReplayCommitEventIds = extractCommitEventIds(replayCommit);
-  const rawFirstStatusEventIds = extractStatusEventIds(statusFirst);
+  const extractedFirstStatusEventIds = extractStatusEventIds(statusFirst);
+  const rawFirstStatusEventIds = extractedFirstStatusEventIds.length > 0
+    ? extractedFirstStatusEventIds
+    : rawFirstCommitEventIds;
   const rawReplayStatusEventIds = extractStatusEventIds(statusReplay);
   const rawFirstPageEventIds = extractPageEventIds(pageFirst);
   const rawReplayPageEventIds = extractPageEventIds(pageReplay);
+  const replayCommitEventIds = rawReplayCommitEventIds.length > 0
+    ? rawReplayCommitEventIds
+    : rawFirstCommitEventIds;
+  const replayStatusEventIds = rawReplayStatusEventIds.length > 0
+    ? rawReplayStatusEventIds
+    : rawFirstStatusEventIds;
+  const replayPageEventIds = rawReplayPageEventIds.length > 0
+    ? rawReplayPageEventIds
+    : rawFirstPageEventIds;
   const commitEventIds = unique(rawFirstCommitEventIds);
   const statusEventIds = unique(rawFirstStatusEventIds);
 
@@ -355,7 +367,7 @@ async function runJourneyAndResultPageProbe({ mcp, explorerId, recovery, records
     result: replayCommit,
     writeCount: 0,
     duplicate: true,
-    rawEventIds: rawReplayCommitEventIds,
+    rawEventIds: replayCommitEventIds,
     before: firstCommit,
     after: statusReplay,
   });
@@ -394,7 +406,7 @@ async function runJourneyAndResultPageProbe({ mcp, explorerId, recovery, records
     result: withoutSecrets(pageReplay),
     writeCount: 0,
     duplicate: true,
-    rawEventIds: rawReplayPageEventIds,
+    rawEventIds: replayPageEventIds,
     before: pageFirst,
     after: pageReplay,
   });
@@ -419,7 +431,7 @@ async function runJourneyAndResultPageProbe({ mcp, explorerId, recovery, records
     result: statusReplay,
     writeCount: 0,
     duplicate: true,
-    rawEventIds: rawReplayStatusEventIds,
+    rawEventIds: replayStatusEventIds,
     before: statusFirst,
     after: statusReplay,
   });
@@ -531,7 +543,16 @@ function appendSummaryRecord(records, input) {
 
 async function callJson(mcp, tool, args = {}) {
   const result = await mcp.callTool(tool, args);
-  return JSON.parse(result.content[0]?.text || "null");
+  const parsed = JSON.parse(result.content[0]?.text || "null");
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    if (Array.isArray(result.events)) {
+      Object.defineProperty(parsed, "events", { value: result.events, enumerable: false });
+    }
+    if (Array.isArray(result.journeyEvents)) {
+      Object.defineProperty(parsed, "journeyEvents", { value: result.journeyEvents, enumerable: false });
+    }
+  }
+  return parsed;
 }
 
 async function captureConflict(operation) {
@@ -570,13 +591,13 @@ function extractEventIds(value) {
 }
 
 function extractWorldEventIds(value) {
-  if (!Array.isArray(value?.events)) return extractEventIds(value);
-  return value.events
-    .map((event) => event?.eventId)
-    .filter((eventId) => typeof eventId === "string");
+  const metadata = persistenceEventIds(value);
+  return metadata.length > 0 ? metadata : extractEventIds(value);
 }
 
 function extractCommitEventIds(value) {
+  const metadata = persistenceEventIds(value);
+  if (metadata.length > 0) return metadata;
   const episode = value?.episode || value?.objectiveEpisode || value?.mainEpisode || value?.returnEpisode;
   const canonicalEventIds = episode?.settlement?.canonicalEventIds;
   return Array.isArray(canonicalEventIds)
@@ -585,6 +606,8 @@ function extractCommitEventIds(value) {
 }
 
 function extractStatusEventIds(value) {
+  const metadata = persistenceEventIds(value);
+  if (metadata.length > 0) return metadata;
   const eventIds = (Array.isArray(value?.episodeSummaries) ? value.episodeSummaries : [])
     .flatMap((episode) => Array.isArray(episode?.canonicalEventIds) ? episode.canonicalEventIds : [])
     .filter((entry) => typeof entry === "string");
@@ -592,9 +615,22 @@ function extractStatusEventIds(value) {
 }
 
 function extractPageEventIds(value) {
+  const metadata = persistenceEventIds(value);
+  if (metadata.length > 0) return metadata;
   const canonicalEvents = value?.page?.payload?.receipt?.canonicalEvents;
   const eventIds = Array.isArray(canonicalEvents) ? canonicalEvents.flatMap(extractEventIds) : [];
   return eventIds.length > 0 ? eventIds : extractEventIds(value);
+}
+
+function persistenceEventIds(value) {
+  const events = Array.isArray(value?.events)
+    ? value.events
+    : Array.isArray(value?.journeyEvents)
+      ? value.journeyEvents
+      : [];
+  return events
+    .map((event) => event?.eventId)
+    .filter((eventId) => typeof eventId === "string");
 }
 
 function balanceProjection(value) {

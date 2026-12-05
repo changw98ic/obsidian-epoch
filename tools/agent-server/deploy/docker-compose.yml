@@ -36,6 +36,8 @@ services:
       AGENT_SERVER_DATA_DIR: /data
       AGENT_SERVER_SQLITE_PATH: /data/agent-world.sqlite
       AGENT_SERVER_SQLITE_MIGRATE_JSONL: ${AGENT_SERVER_SQLITE_MIGRATE_JSONL:-0}
+      AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_FILE: /run/secrets/obsidian_epoch_journey_continuation_signing_key
+      AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_ID: ${AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_ID:-}
       AGENT_SERVER_WORLD_MEMORY_ENABLED: ${AGENT_SERVER_WORLD_MEMORY_ENABLED:-1}
       AGENT_SERVER_EMBEDDING_BASE_URL: ${AGENT_SERVER_EMBEDDING_BASE_URL:-}
       AGENT_SERVER_EMBEDDING_MODEL: ${AGENT_SERVER_EMBEDDING_MODEL:-text-embedding-qwen3-embedding-8b}
@@ -100,6 +102,11 @@ services:
         target: obsidian_epoch_operator_key
       - source: obsidian_epoch_mcp_bearer_token
         target: obsidian_epoch_mcp_bearer_token
+      - source: obsidian_epoch_journey_continuation_signing_key
+        target: obsidian_epoch_journey_continuation_signing_key
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
       - source: obsidian_epoch_embedding_api_key
         target: obsidian_epoch_embedding_api_key
         uid: "65532"
@@ -282,6 +289,8 @@ secrets:
     file: ${AGENT_SERVER_OPERATOR_KEY_FILE:?set path to operator key file}
   obsidian_epoch_mcp_bearer_token:
     file: ${AGENT_SERVER_MCP_BEARER_TOKEN_FILE:?set path to MCP bearer token file}
+  obsidian_epoch_journey_continuation_signing_key:
+    file: ${AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_FILE:?set path to journey continuation signing key file}
   obsidian_epoch_embedding_api_key:
     file: ${AGENT_SERVER_EMBEDDING_API_KEY_FILE:-./embedding-api-key.empty}
   obsidian_epoch_model_api_key:

@@ -12,9 +12,9 @@
  * - **Single derivation.** Tier / reward / worldCommit / replayDigest are
  *   all derived inside {@link deriveSettlementDecision}. No other module may
  *   re-derive any of these.
- * - **Physical verdict floor.** `mainLineSucceeded === false` forces tier
- *   `未及格` via the {@link HiddenClamp} cap; the additive score cannot
- *   rescue it.
+ * - **Physical verdict floor.** Required-main evidence must agree with
+ *   `mainLineSucceeded`; an incomplete main line forces `未及格` regardless
+ *   of additive score.
  * - **Zero-affinity / zero-strategy.** The reward modifier is derived from
  *   the score's `totalBps` only; the audit-only `strategyConsistencySnapshot`
  *   on the ctx is structurally ignored.
@@ -28,7 +28,9 @@ import {
   SETTLEMENT_POLICY_VERSION,
   type BaseRewardBundle,
   type ConsequenceScore,
-  type HiddenClamp,
+  type JourneyGradeCriterion,
+  type JourneyGradeDecision,
+  type JourneyGradeInput,
   type RewardGrant,
   type RewardModifier,
   type SettlementContext,
@@ -52,8 +54,8 @@ import {
  * - `< 4000` (or `!mainLineSucceeded`) → `未及格`
  * - `4000 ..< 5500` → `及格`
  * - `5500 ..< 7000` → `良好`
- * - `7000 ..< 8500` → `优秀`
- * - `>= 8500` AND `hiddenComplete` → `惊世`
+ * - `7000 ..< 9400` → `优秀`
+ * - `>= 9400` AND all Journey grade eligibility rules pass → `惊世`
  *
  * `完美` is intentionally absent from the canonical tier vocabulary.
  */
@@ -61,9 +63,211 @@ export const TIER_THRESHOLDS_V1 = Object.freeze({
   未及格_MAX: 4_000,
   及格_MAX: 5_500,
   良好_MAX: 7_000,
-  优秀_MAX: 8_500,
-  惊世_MIN: 8_500,
+  优秀_MAX: 9_400,
+  惊世_MIN: 9_400,
 } as const);
+
+/** Minimum canonical delta that qualifies a low-risk route for major impact. */
+export const JOURNEY_MAJOR_WORLD_IMPACT_MIN_ABS_DELTA = 3 as const;
+
+function gradeEvidenceRefs(values: readonly { readonly evidenceRefs: readonly string[] }[]) {
+  return [...new Set(values.flatMap((value) => value.evidenceRefs))];
+}
+
+function gradeCriterion(
+  key: string,
+  label: string,
+  achieved: string,
+  requirement: string,
+  evidenceRefs: readonly string[],
+): JourneyGradeCriterion {
+  return Object.freeze({ key, label, achieved, requirement, evidenceRefs: Object.freeze([...evidenceRefs]) });
+}
+
+function baseJourneyGradeTier(scoreBps: number, mainComplete: boolean): SettlementTier {
+  if (!mainComplete || scoreBps < TIER_THRESHOLDS_V1.未及格_MAX) return "未及格";
+  if (scoreBps < TIER_THRESHOLDS_V1.及格_MAX) return "及格";
+  if (scoreBps < TIER_THRESHOLDS_V1.良好_MAX) return "良好";
+  return "优秀";
+}
+
+function gradePercent(bps: number): string {
+  return `${(bps / 100).toFixed(2)}%`;
+}
+
+/**
+ * Produces the one Journey grade consumed by settlement, world commit, and
+ * the public V3 result. No caller may infer a tier from score or risk again.
+ */
+export function deriveJourneyGrade(input: JourneyGradeInput): JourneyGradeDecision {
+  if (!Number.isSafeInteger(input.scoreBps) || input.scoreBps < 0 || input.scoreBps > 10_000) {
+    throw new Error(`journey_grade_score_invalid:${String(input.scoreBps)}`);
+  }
+  if (!Number.isSafeInteger(input.executionQualityBps)
+    || input.executionQualityBps < 0
+    || input.executionQualityBps > 10_000) {
+    throw new Error(
+      `journey_grade_execution_quality_invalid:${String(input.executionQualityBps)}`,
+    );
+  }
+  const objectiveIds = input.objectives.map((objective) => objective.objectiveId);
+  if (objectiveIds.some((objectiveId) => !objectiveId.trim())
+    || new Set(objectiveIds).size !== objectiveIds.length) {
+    throw new Error("journey_grade_objective_evidence_invalid");
+  }
+  const actionIds = input.actions.map((action) => action.actionId);
+  if (actionIds.some((actionId) => !actionId.trim()) || new Set(actionIds).size !== actionIds.length) {
+    throw new Error("journey_grade_action_evidence_invalid");
+  }
+
+  const applicableObjectives = input.objectives.filter((objective) => objective.applicable);
+  const requiredMainObjectives = applicableObjectives.filter((objective) => objective.kind === "main");
+  const unlockedMainObjectives = applicableObjectives.filter((objective) =>
+    objective.kind === "unlocked_main");
+  const mainObjectives = [...requiredMainObjectives, ...unlockedMainObjectives];
+  const sideObjectives = applicableObjectives.filter((objective) => objective.kind === "side");
+  const requiredMainComplete = requiredMainObjectives.length > 0
+    && requiredMainObjectives.every((objective) => objective.completed);
+  const mainComplete = requiredMainComplete
+    && unlockedMainObjectives.every((objective) => objective.completed);
+  const incompleteUnlockedMainCount = unlockedMainObjectives.filter((objective) =>
+    !objective.completed).length;
+  const sidesComplete = sideObjectives.every((objective) => objective.completed);
+  const failedActions = input.actions.filter((action) => !action.succeeded);
+  const exceptionalActions = input.actions.filter((action) => action.exceptionalSuccess && action.succeeded);
+  const successfulRiskyActions = input.actions.filter((action) =>
+    action.succeeded && (action.risk === "medium" || action.risk === "high"));
+  const objectiveEvidenceMissing = applicableObjectives.filter((objective) => objective.evidenceRefs.length === 0);
+  const actionEvidenceMissing = input.actions.filter((action) => action.evidenceRefs.length === 0);
+  const majorImpact = input.majorWorldImpact?.achieved === true;
+  const majorImpactEvidenceMissing = majorImpact && !input.majorWorldImpact?.evidenceRefs.length;
+  const missingEvidenceCount = objectiveEvidenceMissing.length
+    + actionEvidenceMissing.length
+    + (majorImpactEvidenceMissing ? 1 : 0);
+  const scoreEligible = input.scoreBps >= TIER_THRESHOLDS_V1.惊世_MIN;
+  const decisiveImpactEligible = successfulRiskyActions.length > 0 || majorImpact;
+  const astonishingEligible = mainComplete
+    && sidesComplete
+    && failedActions.length === 0
+    && missingEvidenceCount === 0
+    && exceptionalActions.length > 0
+    && scoreEligible
+    && decisiveImpactEligible;
+  const baseTier = baseJourneyGradeTier(input.scoreBps, requiredMainComplete);
+  const tier: SettlementTier = astonishingEligible ? "惊世" : baseTier;
+
+  const decisiveEvidence = successfulRiskyActions.length > 0
+    ? gradeEvidenceRefs(successfulRiskyActions)
+    : input.majorWorldImpact?.evidenceRefs || [];
+  const criteria = Object.freeze([
+    gradeCriterion(
+      "main_objectives",
+      "任务目标",
+      !requiredMainComplete
+        ? "主线目标尚未完成。"
+        : incompleteUnlockedMainCount > 0
+          ? `主线已完成，但有 ${incompleteUnlockedMainCount} 个追加目标未完成。`
+          : "主线目标和已经开启的追加目标都已完成。",
+      "完成本局主线和已经开启的追加目标。",
+      gradeEvidenceRefs(mainObjectives),
+    ),
+    gradeCriterion(
+      "applicable_side_objectives",
+      "额外目标",
+      sidesComplete ? "本局出现的额外目标都已完成。" : "仍有额外目标未完成。",
+      "完成本局实际出现的额外目标。",
+      gradeEvidenceRefs(sideObjectives),
+    ),
+    gradeCriterion(
+      "execution_quality",
+      "行动表现",
+      `关键行动的平均完成质量为 ${gradePercent(input.executionQualityBps)}。`,
+      "行动越稳妥、结果越完整，这一项越高。",
+      gradeEvidenceRefs(input.actions),
+    ),
+    gradeCriterion(
+      "failed_actions",
+      "行动失误",
+      failedActions.length === 0 ? "本局没有失败行动。" : `本局有 ${failedActions.length} 次失败行动。`,
+      "没有失败行动。",
+      gradeEvidenceRefs(input.actions),
+    ),
+    gradeCriterion(
+      "evidence_completeness",
+      "结果记录",
+      missingEvidenceCount === 0 ? "每个目标和行动都有对应结果记录。" : `缺少 ${missingEvidenceCount} 项结果记录。`,
+      "每个目标、行动和重大变化都能在本局记录中找到对应结果。",
+      [...new Set([
+        ...gradeEvidenceRefs([...applicableObjectives, ...input.actions]),
+        ...(input.majorWorldImpact?.evidenceRefs || []),
+      ])],
+    ),
+    gradeCriterion(
+      "exceptional_success",
+      "突出表现",
+      exceptionalActions.length > 0 ? `本局有 ${exceptionalActions.length} 次行动取得突出结果。` : "本局没有取得突出结果的行动。",
+      "至少一次行动取得明显超出目标的结果。",
+      gradeEvidenceRefs(exceptionalActions),
+    ),
+    gradeCriterion(
+      "score_threshold",
+      "综合得分",
+      scoreEligible
+        ? `综合得分 ${gradePercent(input.scoreBps)}，达到最高评级分数线。`
+        : `综合得分 ${gradePercent(input.scoreBps)}，未达到最高评级所需的 94.00%。`,
+      "综合得分至少达到 94.00%。",
+      gradeEvidenceRefs([...applicableObjectives, ...input.actions]),
+    ),
+    gradeCriterion(
+      "decisive_impact",
+      "行动难度与影响",
+      successfulRiskyActions.length > 0
+        ? "本局完成了需要承担明显风险的行动。"
+        : majorImpact
+          ? "本局造成了足以影响后续任务的重大变化。"
+          : "本局全程采用低风险做法，也没有造成足够大的后续影响。",
+      "完成需要承担明显风险的行动，或造成足以影响后续任务的重大变化。",
+      decisiveEvidence,
+    ),
+    gradeCriterion(
+      "astonishing_eligibility",
+      "最高评级条件",
+      astonishingEligible
+        ? "所有最高评级条件都已满足。"
+        : !decisiveImpactEligible
+          ? "本局全程采用低风险做法且没有足够大的后续影响，因此未满足最高评级条件。"
+          : "仍有最高评级条件未满足。",
+      "任务完成、结果记录、突出表现、综合得分和实际影响全部达标。",
+      [...new Set([
+        ...gradeEvidenceRefs([...applicableObjectives, ...input.actions]),
+        ...decisiveEvidence,
+      ])],
+    ),
+  ]);
+
+  for (const [field, persisted] of Object.entries(input.persistedTiers || {})) {
+    if (persisted !== undefined && persisted !== tier) {
+      throw new Error(`journey_grade_persisted_conflict:${field}:${persisted}:${tier}`);
+    }
+  }
+
+  const completionSummary = !requiredMainComplete
+    ? "主线尚未完成"
+    : incompleteUnlockedMainCount > 0
+      ? `主线已完成，但有 ${incompleteUnlockedMainCount} 个追加目标未完成`
+      : sidesComplete
+        ? "主线和额外目标都已完成"
+        : "主线已完成，但仍有额外目标未完成";
+  const failureSummary = failedActions.length === 0
+    ? "没有失败行动"
+    : `有 ${failedActions.length} 次失败行动`;
+  const summary = tier === "惊世"
+    ? `${completionSummary}，${failureSummary}；综合得分 ${gradePercent(input.scoreBps)}，并满足最高评级条件，最终评级为惊世。`
+    : tier === "优秀" && input.scoreBps >= TIER_THRESHOLDS_V1.惊世_MIN
+      ? `${completionSummary}，${failureSummary}；综合得分 ${gradePercent(input.scoreBps)}，但最高评级条件未全部满足，最终评级为优秀。`
+      : `${completionSummary}，${failureSummary}；综合得分 ${gradePercent(input.scoreBps)}，最终评级为${tier}。`;
+  return Object.freeze({ tier, scoreBps: input.scoreBps, summary, criteria });
+}
 
 /**
  * Threshold above which the reward modifier bumps item rarity one step within
@@ -121,62 +325,6 @@ function clamp(value: number, floor: number, ceil: number): number {
 }
 
 /**
- * Apply the {@link HiddenClamp} to a raw tier. Returns the effective tier
- * after clamping. The clamp is the only mechanism that may downgrade a tier
- * after the additive score is computed.
- *
- * Hard constraints:
- * - Main-line failure: tier capped at `未及格` regardless of additive score.
- * - Hidden objective set incomplete: tier capped at `优秀` (no `惊世`).
- *
- * The clamp respects the {@link HiddenClamp.tierCap} recorded on the score
- * (single-derivation invariant: the clamp is computed in
- * `journeyConsequenceScoring.ts` and consumed here read-only).
- */
-function applyHiddenClamp(tier: SettlementTier, hiddenClamp: HiddenClamp): SettlementTier {
-  if (!hiddenClamp.applied) return tier;
-  const capRank = tierRank(hiddenClamp.tierCap);
-  const tierRankValue = tierRank(tier);
-  if (tierRankValue <= capRank) return tier;
-  return hiddenClamp.tierCap;
-}
-
-function tierRank(tier: SettlementTier): number {
-  switch (tier) {
-    case "未及格": return 0;
-    case "及格": return 1;
-    case "良好": return 2;
-    case "优秀": return 3;
-    case "惊世": return 4;
-    default: {
-      const _exhaustive: never = tier;
-      throw new Error(`unhandled_settlement_tier:${String(_exhaustive)}`);
-    }
-  }
-}
-
-/**
- * Map a `totalBps` value to a raw {@link SettlementTier} via the placeholder
- * {@link TIER_THRESHOLDS_V1} table. Hidden-complete gating for `惊世` is
- * enforced here: a score `>= 惊世_MIN` without `hiddenComplete` lands at
- * `优秀`. The {@link HiddenClamp} then no-ops because the score is already
- * at or below its cap.
- *
- * `mainLineSucceeded === false` always maps to `未及格` here as a belt-and-
- * braces floor on top of the clamp (the clamp is the documented mechanism;
- * this catch prevents a fabricated score from leaking past).
- */
-function deriveRawTier(totalBps: number, mainLineSucceeded: boolean, hiddenComplete: boolean): SettlementTier {
-  if (!mainLineSucceeded) return "未及格";
-  if (totalBps < TIER_THRESHOLDS_V1.未及格_MAX) return "未及格";
-  if (totalBps < TIER_THRESHOLDS_V1.及格_MAX) return "及格";
-  if (totalBps < TIER_THRESHOLDS_V1.良好_MAX) return "良好";
-  if (totalBps < TIER_THRESHOLDS_V1.优秀_MAX) return "优秀";
-  // totalBps >= 惊世_MIN
-  return hiddenComplete ? "惊世" : "优秀";
-}
-
-/**
  * Compute the reward modifier (multiplier + reason) from `totalBps`. The
  * multiplier is a linear map of `totalBps` into `[5000, 15000]` bps
  * (i.e. `[0.5x, 1.5x]`); the linear map is anchored at
@@ -198,7 +346,7 @@ function deriveRewardModifier(totalBps: number): RewardModifier {
   return {
     modifierBps: multiplierBps - 10_000,
     multiplierBps,
-    reason: "strategy_score_modifier",
+    reason: "journey_grade",
   };
 }
 
@@ -282,7 +430,7 @@ function deriveRewardGrant(
 }
 
 /**
- * Derive the {@link WorldCommitDecision} from (mainLineSucceeded, totalBps).
+ * Derive the {@link WorldCommitDecision} from the canonical grade and score.
  *
  * - `canonEligible = mainLineSucceeded && totalBps >= CANON_THRESHOLD_BPS`.
  * - `status = canonEligible ? 'solidified' : 'discarded'`.
@@ -294,8 +442,9 @@ function deriveRewardGrant(
 function deriveWorldCommit(
   mainLineSucceeded: boolean,
   totalBps: number,
+  grade: JourneyGradeDecision,
 ): WorldCommitDecision {
-  if (!mainLineSucceeded) {
+  if (!mainLineSucceeded || grade.tier === "未及格") {
     return {
       status: "discarded",
       canonEligible: false,
@@ -339,12 +488,10 @@ export function deriveSettlementId(journeyId: string): string {
  * Derive the single-point {@link SettlementDecision} for one journey.
  *
  * Order of operations:
- * 1. Raw tier from `totalBps` via {@link TIER_THRESHOLDS_V1}.
- * 2. Apply {@link HiddenClamp} (the only mechanism that may downgrade a tier
- *    after the additive score is computed).
- * 3. Reward grant from (clamped tier, score, baseBundle).
- * 4. World commit from (mainLineSucceeded, totalBps).
- * 5. Replay digest = `sha256(causalCanonicalJson(ctx canonical subset))`.
+ * 1. Validate physical outcome and execution-quality evidence consistency.
+ * 2. Produce the one structured Journey grade.
+ * 3. Derive reward and world commit from that grade and the canonical score.
+ * 4. Bind the decision to its evidence with the replay digest.
  *
  * Single-derivation invariant: tier / reward / worldCommit / replayDigest
  * are all derived here. Downstream layers MUST read but never mutate them.
@@ -356,12 +503,26 @@ export function deriveSettlementDecision(
   ctx: SettlementContext,
   score: ConsequenceScore,
 ): SettlementDecision {
-  const rawTier = deriveRawTier(
-    score.breakdown.totalBps,
-    score.mainLineSucceeded,
-    score.hiddenComplete,
-  );
-  const tier = applyHiddenClamp(rawTier, score.hiddenClamp);
+  const evidencedRequiredMain = ctx.gradeEvidence.objectives.filter((objective) =>
+    objective.applicable && objective.kind === "main");
+  const evidencedMainSucceeded = evidencedRequiredMain.length > 0
+    && evidencedRequiredMain.every((objective) => objective.completed);
+  if (evidencedMainSucceeded !== ctx.mainLineSucceeded) {
+    throw new Error(
+      `journey_grade_main_line_conflict:${ctx.mainLineSucceeded}:${evidencedMainSucceeded}`,
+    );
+  }
+  if (ctx.gradeEvidence.executionQualityBps !== ctx.resultComponentInputs.executionQualityBps) {
+    throw new Error(
+      "journey_grade_execution_quality_conflict:"
+      + `${ctx.resultComponentInputs.executionQualityBps}:${ctx.gradeEvidence.executionQualityBps}`,
+    );
+  }
+  const grade = deriveJourneyGrade({
+    scoreBps: score.breakdown.totalBps,
+    ...ctx.gradeEvidence,
+  });
+  const tier = grade.tier;
   const settlementId = deriveSettlementId(ctx.journeyId);
   const reward = tier === "未及格"
     ? makeNoRewardGrant(ctx, settlementId)
@@ -369,11 +530,13 @@ export function deriveSettlementDecision(
   const worldCommit = deriveWorldCommit(
     score.mainLineSucceeded,
     score.breakdown.totalBps,
+    grade,
   );
   const replayDigest = computeSettlementContextReplayDigest(ctx);
   return {
     journeyId: ctx.journeyId,
     score,
+    grade,
     tier,
     reward,
     worldCommit,
@@ -439,6 +602,9 @@ export function replaySettlement(
     );
   }
   assertScoreEqual(persisted.score, redecision.score);
+  if (JSON.stringify(persisted.grade) !== JSON.stringify(redecision.grade)) {
+    throw new Error("settlement_replay_divergence:grade");
+  }
   assertRewardEqual(persisted.reward, redecision.reward);
   assertWorldCommitEqual(persisted.worldCommit, redecision.worldCommit);
   if (persisted.replayDigest !== undefined && redecision.replayDigest !== persisted.replayDigest) {

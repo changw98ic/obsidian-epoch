@@ -6,6 +6,7 @@ import { DirectTradePanel } from "./components/DirectTradePanel";
 import { EncounterPanel } from "./components/EncounterPanel";
 import { GameRunTimeline } from "./components/GameRunTimeline";
 import { InventoryPanel } from "./components/InventoryPanel";
+import { JourneyMatchPanel } from "./components/JourneyMatchPanel";
 import { MarketPanel } from "./components/MarketPanel";
 import { PartyRunPanel } from "./components/PartyRunPanel";
 import { PublicReceiptDisclosure } from "./components/PublicReceiptDisclosure";
@@ -1080,6 +1081,8 @@ export default function AgentExplorer({
   onBack: () => void;
   initialSurface?: "web-bridge";
 }) {
+  const unsignedAgentEntry = initialSurface === "web-bridge"
+    && new URLSearchParams(window.location.search).get("agent") === "1";
   const briefingRequestSeq = useRef(0);
   const recoveryRotationResumeRef = useRef("");
   const currentAgentIdRef = useRef("");
@@ -1256,6 +1259,15 @@ export default function AgentExplorer({
   regionIdRef.current = regionId;
 
   useEffect(() => {
+    if (initialSurface !== "web-bridge") return;
+    const previousTitle = document.title;
+    document.title = "黑曜纪元 · Agent MCP 观察页";
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [initialSurface]);
+
+  useEffect(() => {
     const nextExplorer = loadExplorerIdentity();
     const pendingRecoveryRotation = loadPendingExplorerRecoveryRotation();
     setExplorer(nextExplorer);
@@ -1264,7 +1276,7 @@ export default function AgentExplorer({
     setLowStimulusMode(nextExplorer?.preferences?.lowStimulusMode ?? storedLowStimulusMode);
     if (nextExplorer) {
       localStorage.removeItem(PENDING_REGISTRATION_KEY);
-      setCurrentAgentId(localStorage.getItem(CURRENT_AGENT_KEY) || "");
+      setCurrentAgentId(unsignedAgentEntry ? "" : localStorage.getItem(CURRENT_AGENT_KEY) || "");
       if (pendingRecoveryRotation?.next.recoveryCode === nextExplorer.recoveryCode) {
         clearPendingExplorerRecoveryRotation();
       } else if (
@@ -1282,7 +1294,7 @@ export default function AgentExplorer({
       localStorage.removeItem(CURRENT_AGENT_KEY);
       setCurrentAgentId("");
     }
-  }, []);
+  }, [unsignedAgentEntry]);
 
   useEffect(() => {
     let mounted = true;
@@ -3867,7 +3879,8 @@ export default function AgentExplorer({
           </div>
           <button type="button" onClick={onBack}>返回地图</button>
         </header>
-        <WebBridgePlaySurface
+        <JourneyMatchPanel />
+        {false ? <WebBridgePlaySurface
           agentBriefing={agentBriefing}
           currentAgentId={currentAgentId}
           installStatus={installStatus}
@@ -3876,7 +3889,7 @@ export default function AgentExplorer({
           onCopyInstruction={(instruction) => void copyMcpObserverInstruction(instruction)}
           onRefresh={() => void refreshMcpObserver()}
           worldOverview={worldOverview}
-        />
+        /> : null}
         {error ? <section className="agent-error">观察连接：{error}</section> : null}
       </main>
     );
@@ -3893,6 +3906,7 @@ export default function AgentExplorer({
       </header>
 
       <section
+        hidden
         className={`agent-live-status${busyAction ? " is-busy" : ""}`}
         role="status"
         aria-live="polite"
@@ -3919,11 +3933,11 @@ export default function AgentExplorer({
 
       <section className="agent-player-mode" aria-labelledby="agent-player-mode-title">
         <div className="agent-player-copy" data-first-screen-block="intro">
-          <span>黑曜纪元等候探索</span>
-          <h1 id="agent-player-mode-title">等待写代码时，让你的行动身份在黑曜纪元行动</h1>
-          <p>安装本地插件后，先开始身份，再选择托管行动。你可以随时回来查看身份、世界新闻、公开结果和服务器判定。</p>
+          <span>服务器驱动的历史对局</span>
+          <h1 id="agent-player-mode-title">先选一项任务，再用自然语言完成主线</h1>
+          <p>服务器提供任务、起点、目标地点和可达地点。玩家只选择任务；Agent 通过 MCP 自由行动。主线完成、身份死亡、主线被阻塞或现实期限到达时，对局一次性结束。</p>
         </div>
-        <div className="agent-player-actions" aria-label="玩家常用操作" data-first-screen-block="actions">
+        {false ? <div className="agent-player-actions" aria-label="玩家常用操作" data-first-screen-block="actions">
           <div className="agent-player-action">
             <button
               type="button"
@@ -4000,8 +4014,9 @@ export default function AgentExplorer({
               </small>
             ) : null}
           </div>
-        </div>
-        <section className="agent-player-watch" aria-label="玩家等候看板" data-first-screen-block="watch">
+        </div> : null}
+        <JourneyMatchPanel />
+        <section hidden className="agent-player-watch" aria-label="玩家等候看板" data-first-screen-block="watch">
           <div className="agent-player-watch-status" aria-label="状态摘要">
             <span>服务器状态</span>
             <strong>
@@ -4121,7 +4136,7 @@ export default function AgentExplorer({
             {!(((progress?.downtimeDiaryEntries || []).length) || (progress?.latestEvents || []).length) ? <span><em>待同步</em><small>刷新进度后显示服务器实况。</small></span> : null}
           </div>
         </section>
-        <section className="agent-player-quick-panel" aria-label="首屏快速面板" data-first-screen-block="quick-panel">
+        <section hidden className="agent-player-quick-panel" aria-label="首屏快速面板" data-first-screen-block="quick-panel">
           <div className="agent-player-key-proof" aria-label="模型密钥安全证明">
             <span>
               <b>模型密钥安全</b>
@@ -4799,7 +4814,7 @@ export default function AgentExplorer({
           </div>
         </article>
 
-        <TurnHostedActionPanel
+        {false ? <TurnHostedActionPanel
           activeIdentityDisabled={activeIdentityDisabled}
           agentServerBase={AGENT_SERVER_BASE}
           attestationChallenge={attestationChallenge}
@@ -4892,7 +4907,7 @@ export default function AgentExplorer({
           appendInterventionInstruction={appendInterventionInstruction}
           setWebBridgeIntentText={setWebBridgeIntentText}
           submitWebBridgeIntent={submitWebBridgeIntent}
-        />
+        /> : null}
 
         <article className="agent-panel agent-mcp">
           <div className="agent-panel-head">

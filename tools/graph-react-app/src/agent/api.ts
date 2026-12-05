@@ -100,6 +100,17 @@ import type {
 } from "../types";
 import { parseAgentPublicWorld } from "../validation";
 import { assertNoKeyMaterialInUserTextPayload } from "./keyIsolation";
+import type {
+  JourneyActionResolution,
+  JourneyActInput,
+  JourneyMatchState,
+  JourneyMatchResult,
+  JourneyNoActiveMatchState,
+  JourneyPublicResultRoute,
+  JourneyTaskChoice,
+  JourneyTaskListResponse,
+  JourneyTaskSelectionInput,
+} from "./journeyContracts";
 
 export const AGENT_SERVER_NOT_CONNECTED_CODE = "agent_server_not_connected";
 
@@ -1011,9 +1022,66 @@ export function submitEpochHostedIntent(body: unknown): Promise<EpochRuntimeResu
   return postJson("/api/epoch/hosted/intent", body);
 }
 
-export function commitEpochJourneyIntent(body: unknown): Promise<EpochRuntimeResult<EpochIntentActionResult>> {
-  return postJson("/api/epoch/journey/intent", body);
+/** Canonical Journey v1 client calls.  The server resolves player identity and
+ * current match from the authenticated session; these helpers never accept an
+ * identity id, destination, task definition or action option from the UI. */
+export function listJourneyTasks(): Promise<JourneyTaskListResponse> {
+  return requestJson("/api/epoch/journey/tasks", journeyRequestInit());
 }
+
+export function selectJourneyTask(body: JourneyTaskSelectionInput): Promise<JourneyMatchState> {
+  assertNoKeyMaterialInUserTextPayload(body);
+  return requestJson("/api/epoch/journey/tasks/select", { ...journeyRequestInit(), method: "POST", headers: { "content-type": "application/json", ...journeyRequestInit().headers }, body: JSON.stringify(body) });
+}
+
+export function getJourneyStatus(): Promise<JourneyMatchState> {
+  return requestJson("/api/epoch/journey/status", journeyRequestInit());
+}
+
+export function actJourney(body: JourneyActInput): Promise<JourneyActionResolution> {
+  assertNoKeyMaterialInUserTextPayload(body);
+  return requestJson("/api/epoch/journey/act", { ...journeyRequestInit(), method: "POST", headers: { "content-type": "application/json", ...journeyRequestInit().headers }, body: JSON.stringify(body) });
+}
+
+export function getJourneyPublicResult(publicResultId: string): Promise<JourneyMatchResult> {
+  return requestJson(`/epoch/journey/result/${encodeURIComponent(publicResultId)}`, {
+    headers: { accept: "application/json" },
+  });
+}
+
+const JOURNEY_PLAYER_TOKEN_KEY = "obsidian_epoch_journey_player_token";
+
+function journeyRequestInit(): RequestInit {
+  const token = typeof sessionStorage !== "undefined" ? sessionStorage.getItem(JOURNEY_PLAYER_TOKEN_KEY)?.trim() : "";
+  return token ? { headers: { authorization: `Bearer ${token}` } } : {};
+}
+
+export function saveJourneyPlayerToken(token: string): void {
+  if (typeof sessionStorage === "undefined") return;
+  const normalized = token.trim();
+  if (normalized) sessionStorage.setItem(JOURNEY_PLAYER_TOKEN_KEY, normalized);
+  else sessionStorage.removeItem(JOURNEY_PLAYER_TOKEN_KEY);
+}
+
+export function clearJourneyPlayerToken(): void {
+  if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(JOURNEY_PLAYER_TOKEN_KEY);
+}
+
+export function journeyPlayerTokenConfigured(): boolean {
+  return typeof sessionStorage !== "undefined" && Boolean(sessionStorage.getItem(JOURNEY_PLAYER_TOKEN_KEY)?.trim());
+}
+
+export type {
+  JourneyActionResolution,
+  JourneyActInput,
+  JourneyMatchState,
+  JourneyMatchResult,
+  JourneyNoActiveMatchState,
+  JourneyPublicResultRoute,
+  JourneyTaskChoice,
+  JourneyTaskListResponse,
+  JourneyTaskSelectionInput,
+};
 
 export function runEpochServerHostedAction(body: unknown): Promise<EpochRuntimeResult<EpochServerHostedActionRun>> {
   return postJson("/api/epoch/hosted/server-action", body);

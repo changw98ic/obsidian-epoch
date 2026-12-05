@@ -152,10 +152,13 @@ test("SQLite stores and hydrates Journey event records", async () => {
       destinationRegionId: "region_gray_harbor",
       recoveryCode: "owner-credential",
       idempotencyKey: "prepare-sqlite",
-    });
-    const event = journeyEventsForPersistence(prepared)[0];
-    assert.ok(event);
-    await appendSqliteJsonl(dbPath, "journey-events.jsonl", { type: "journey_event", event });
+  });
+  const event = journeyEventsForPersistence(prepared)[0];
+  assert.ok(event);
+  assert.equal(event.eventType, "journey_prepared");
+  assert.equal(event.journey.version, 1);
+  assert.equal("taskPlan" in event.journey, false);
+  await appendSqliteJsonl(dbPath, "journey-events.jsonl", { type: "journey_event", event });
     const loaded = await loadAgentRuntimeOptionsFromSqlite(dbPath);
     assert.equal(loaded.journeyEvents.length, 1);
     assert.equal(loaded.journeyEvents[0].eventId, event.eventId);

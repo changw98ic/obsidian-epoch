@@ -50,6 +50,14 @@ export function journeyScopedNpcObjects(input: {
 
 export const GRAY_HARBOR_LIVELIHOOD_WORLD_OBJECTS: readonly JourneyAvailableWorldObject[] = [
   {
+    id: "location_gray_harbor_north_warehouse",
+    type: "location",
+    label: "灰港北仓",
+    regionId: "region_gray_harbor",
+    sourceFactIds: ["world:catalog:gray_harbor:north_warehouse"],
+    tags: ["warehouse", "medicine_cargo", "investigation"],
+  },
+  {
     id: "location_gray_harbor_civic_ledger",
     type: "workplace",
     label: "灰港民务账房",
@@ -89,6 +97,22 @@ export const GRAY_HARBOR_LIVELIHOOD_WORLD_OBJECTS: readonly JourneyAvailableWorl
     regionId: "region_gray_harbor",
     sourceFactIds: ["world:catalog:gray_harbor:medicine_manifest"],
     tags: ["medicine_manifest", "cargo_manifest"],
+  },
+  {
+    id: "evidence_gray_harbor_reused_seal",
+    type: "evidence",
+    label: "被重复压印的三号仓门封签",
+    regionId: "region_gray_harbor",
+    sourceFactIds: ["world:catalog:gray_harbor:reused_seal"],
+    tags: ["warehouse_seal", "investigation_evidence"],
+  },
+  {
+    id: "container_gray_harbor_missing_medicine",
+    type: "container",
+    label: "失踪的三箱夜班药剂",
+    regionId: "region_gray_harbor",
+    sourceFactIds: ["world:catalog:gray_harbor:missing_medicine"],
+    tags: ["medicine_cargo", "missing_cargo"],
   },
 ];
 

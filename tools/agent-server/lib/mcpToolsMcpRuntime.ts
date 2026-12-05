@@ -4,7 +4,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { validateToolInput } from "./mcpInputValidation.ts";
 import type { EpochEvent } from "./epoch/events.ts";
-import type { EpochResultPageJourney, EpochSharedResultPage } from "./epoch/runtime.ts";
+import type { EpochInternalResultPageJourney, EpochSharedResultPage } from "./epoch/runtime.ts";
 import {
   PHASE6_EXPERIMENT_MCP_CONTRACT_RULESET_VERSION,
 } from "./epoch/phase6ExperimentMcpContractRules.ts";
@@ -78,13 +78,27 @@ import {
 import type { ExpectedLifePattern, RoleplayScore } from "./epoch/journeyRoleplayRules.ts";
 import type { MirrorConsequenceLedgerEntry } from "./epoch/journeySettlementRules.ts";
 import { AGENT_WORLD_TOOLS } from "./mcpToolDefinitions.ts";
+import {
+  assertJourneyActInput,
+  assertJourneyTaskSelection,
+  JourneyContractError,
+  isJourneyLegacyToolName,
+  isJourneyToolName,
+} from "./epoch/journeyMatchContracts.ts";
 import { registerWorldHandlers } from "./mcpToolsWorld.ts";
 import { registerEconomyHandlers } from "./mcpToolsEconomy.ts";
 import { registerWorldEventsHandlers } from "./mcpToolsWorldEvents.ts";
 import { registerNpcHandlers } from "./mcpToolsNpc.ts";
 import { registerCombatHandlers } from "./mcpToolsCombat.ts";
 import { registerIdentityHandlers } from "./mcpToolsIdentity.ts";
-import { registerJourneyHandlers } from "./mcpToolsJourney.ts";
+import { journeyDomainContextForCall, registerJourneyHandlers } from "./mcpToolsJourney.ts";
+import {
+  createJourneyMatchService,
+  type JourneyMatchService,
+  type JourneyTerminalFact,
+} from "./epoch/journeyMatchStore.ts";
+import { buildStoryPrompt, type JourneyStoryGenerator } from "./epoch/journeyStoryGeneration.ts";
+import type { ModelAdapter } from "./modelAdapter.ts";
 import {
   registerPhase6Handlers,
   buildCompactPhase6RunReceiptForTransport,
@@ -105,11 +119,11 @@ import {
 
 type AnyRecord = Record<string, unknown>;
 type AgentWorldRuntime = ReturnType<typeof createAgentWorldRuntime>;
-type ResultPageRoleplay = NonNullable<EpochResultPageJourney["roleplay"]>;
-type ResultPageStrategyConsistency = NonNullable<EpochResultPageJourney["strategyConsistency"]>;
-type ResultPageViability = NonNullable<EpochResultPageJourney["viability"]>;
-type ResultPageHiddenPrerequisite = NonNullable<EpochResultPageJourney["hiddenPrerequisites"]>[number];
-type ResultPageWorldImpact = NonNullable<EpochResultPageJourney["worldImpact"]>;
+type ResultPageRoleplay = NonNullable<EpochInternalResultPageJourney["roleplay"]>;
+type ResultPageStrategyConsistency = NonNullable<EpochInternalResultPageJourney["strategyConsistency"]>;
+type ResultPageViability = NonNullable<EpochInternalResultPageJourney["viability"]>;
+type ResultPageHiddenPrerequisite = NonNullable<EpochInternalResultPageJourney["hiddenPrerequisites"]>[number];
+type ResultPageWorldImpact = NonNullable<EpochInternalResultPageJourney["worldImpact"]>;
 
 function roleplayResultPageProjection(
   entries: readonly MirrorConsequenceLedgerEntry[],
@@ -308,6 +322,12 @@ function toolResult(value: unknown) {
   return result as McpToolResult;
 }
 
+function preservePersistenceMetadataForExternalTransport<TResult extends AnyRecord>(result: TResult): TResult {
+  const externalResult = { ...result } as TResult;
+  attachEpochEventsForPersistence(externalResult, epochEventsForPersistence(result));
+  return mergeJourneyEventsForPersistence(externalResult, result);
+}
+
 const REJECTED_COMMAND_AUDIT_TOOLS = new Set([
   "obsidian_epoch.command",
   "obsidian_epoch.world_migrate",
@@ -408,12 +428,56 @@ function errorCodeForRejectedCommand(error: unknown) {
   return error instanceof Error && error.message ? error.message : "internal_error";
 }
 
+function terminalFactsFromDomainResult(value: unknown, depth = 0): readonly JourneyTerminalFact[] {
+  if (depth > 4 || value === null || typeof value !== "object") return [];
+  if (Array.isArray(value)) return value.flatMap((entry) => terminalFactsFromDomainResult(entry, depth + 1));
+  const record = value as Record<string, unknown>;
+  const eventType = typeof record.eventType === "string" ? record.eventType : "";
+  const payload = record.payload && typeof record.payload === "object" && !Array.isArray(record.payload)
+    ? record.payload as Record<string, unknown>
+    : record;
+  const sourceEventId = typeof record.eventId === "string" ? record.eventId
+    : typeof record.id === "string" ? record.id
+      : undefined;
+  const occurredAtRealTime = typeof record.createdAt === "string" ? record.createdAt
+    : typeof record.occurredAtRealTime === "string" ? record.occurredAtRealTime
+      : typeof record.observedAt === "string" ? record.observedAt
+        : new Date().toISOString();
+  const facts: JourneyTerminalFact[] = [];
+  const archiveReason = typeof payload.archiveReason === "string" ? payload.archiveReason : "";
+  if (sourceEventId && (eventType === "identity_killed" || eventType === "journey_identity_killed" || (eventType === "identity_archived" && /kill|lethal|death|死亡|致命/iu.test(archiveReason)))) {
+    facts.push({
+      reason: "identity_killed",
+      sourceEventId,
+      occurredAtRealTime,
+      details: {
+        ...(typeof payload.lethalCause === "string" ? { lethalCause: payload.lethalCause } : {}),
+        ...(typeof payload.archiveReason === "string" ? { lethalCause: payload.archiveReason } : {}),
+      },
+    });
+  }
+  if (sourceEventId && (eventType === "main_blocked" || eventType === "journey_main_blocked")) {
+    facts.push({
+      reason: "main_blocked",
+      sourceEventId,
+      occurredAtRealTime,
+      details: {
+        ...(typeof payload.blockingSourceEventId === "string" ? { blockingSourceEventId: payload.blockingSourceEventId } : {}),
+        ...(typeof payload.blockingFact === "string" ? { blockingFact: payload.blockingFact } : {}),
+      },
+    });
+  }
+  const nested = Object.values(record).flatMap((entry) => terminalFactsFromDomainResult(entry, depth + 1));
+  return [...facts, ...nested];
+}
+
 type McpRuntimeOptions = RuntimeOptions & {
   readonly runtime?: unknown;
   readonly recordRejectedCommands?: boolean;
   readonly authoritativeIdentityIssuance?: boolean;
   readonly worldMemorySearch?: (input: AnyRecord) => Promise<unknown>;
   readonly worldKnowledgeSearch?: (input: AnyRecord) => Promise<unknown>;
+  readonly journeyMatchService?: JourneyMatchService;
 };
 
 function serverAssignedIdentityInput(input: AnyRecord) {
@@ -424,11 +488,45 @@ function serverAssignedIdentityInput(input: AnyRecord) {
 }
 
 // ─── Main extracted function ────────────────────────────────────────────────
+
+// Stage 2 (nkb.10.2): build an AI story generator for Journey endings from the
+// epoch runtime's modelAdapter, when one is configured. Returns undefined when
+// no usable adapter is present, in which case the service degrades to an empty
+// story (stage-1 ledger fallback). The generator only runs the model call; the
+// service collects the material and validates the returned text.
+function isModelAdapterLike(value: unknown): value is ModelAdapter {
+  return typeof value === "object" && value !== null
+    && typeof (value as { complete?: unknown }).complete === "function";
+}
+
+function journeyStoryGeneratorFromEpoch(epochOptions: Record<string, unknown>): { readonly generateStory: JourneyStoryGenerator } | undefined {
+  const modelAdapter = epochOptions.modelAdapter;
+  if (!isModelAdapterLike(modelAdapter)) return undefined;
+  return {
+    generateStory: async ({ material }) => {
+      // Reasoning models (e.g. MiMo) emit `thinking` that consumes the token
+      // budget before any visible text. max_tokens MUST be large enough that a
+      // type:text block survives, otherwise parseAnthropicResponse throws
+      // model_adapter_response_text_missing. 4096 leaves ample room.
+      const completion = await modelAdapter.complete({
+        systemPrompt: buildStoryPrompt(material),
+        messages: [{ role: "user", content: "请直接输出这一局对局的故事正文，单一自然段，第二人称。" }],
+        maxTokens: 4096,
+      });
+      return completion.text;
+    },
+  };
+}
+
 export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): AgentWorldMcpRuntime {
   const runtime = (options.runtime ?? createAgentWorldRuntime(options)) as AgentWorldRuntime;
   const epochOptions = recordValue(options.epoch);
   const phase6CommittedResults = phase6CommittedResultStoreForOptions(options, epochOptions);
   const phase6ReceiptSqlite = phase6ReceiptSqlitePath(options);
+  const journeyMatchService = options.journeyMatchService || createJourneyMatchService({
+    database: phase6ReceiptSqlite ? new DatabaseSync(phase6ReceiptSqlite) : undefined,
+    ...(journeyStoryGeneratorFromEpoch(epochOptions) ?? {}),
+  });
   const recordRejectedCommands = options.recordRejectedCommands !== false;
   const authoritativeIdentityIssuance = options.authoritativeIdentityIssuance === true;
   const worldMemorySearch = options.worldMemorySearch;
@@ -1623,7 +1721,7 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
         }
       }
       if (options.externalTransport && partialPersistence) {
-        const externalResult = { ...result };
+        const externalResult = preservePersistenceMetadataForExternalTransport(result);
         if (isMcpResultAlreadyPersisted(result)) markMcpResultAlreadyPersisted(externalResult);
         return externalResult;
       }
@@ -1746,6 +1844,7 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
             "The supplied mirrorWindow and worldSlice are signed historical constraints. Keep the route inside that region and interval, and do not contradict its controller, conflict phase, shortages, prices, security, unrest, or macro direction.",
             "Treat identityName as the protagonist's server-issued identity. Make the route plausible for that identity without renaming or replacing it.",
             "Use identityTraits, identityNeeds, lifeGoal, resources, attributes, and carriedInventoryItems to create genuine tradeoffs rather than two equivalent success buttons. A cautious, exhausted, hungry, poor, ambitious, vengeful, strong, clever, spiritual, equipped, or curious identity should face different sensible choices.",
+            "Every task must include a playerBrief with actor, incident, urgency, and failureConsequence. These fields are player-facing: name a real person or role, a concrete problem, why it cannot wait, and what is lost on failure. Do not use implementation or audit wording such as 可核验, 签名行动, 服务器, 对象状态, 执行边界, or 交付记录.",
             "Return strict JSON only. Use only supplied object ids. Create a task graph with 4-9 main objectives, 2-4 side objectives, and one route-choice objective.",
             "Include two mutually exclusive choice routes. Each choice route must contain at least two main objectives and be selected by exactly one distinct action on the route-choice objective. If map organizations or factions are available, ground each route with factionObjectId and target that object in its selecting action.",
             "Include at least one unlock route whose unlockedByObjectiveIds names a side objective; completing that side objective must open one additional main objective. Locked and unselected route objectives are not executed or counted as required by the server.",
@@ -1756,7 +1855,8 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
             "If a supplied object has type agent, it may be involved only through an explicit action target; describe the observable cooperative or competitive effect without inventing consent, resource loss or identity changes.",
             "Risk labels are non-authoritative hints; the server recomputes risk from task semantics, scene type, action wording, and targeted map objects. Never include completion state, grade/tier, reward, hidden task, hidden condition, or claims that an action already happened.",
             "When phase6Scenario is present, its taskType and intensity are server policy. Keep the route on that objective and make the two action options express materially different costs at the requested low, medium, high, or dynamic intensity.",
-            "Top-level fields: title,premise,primaryObjective,successResult,completionResult,objectives,routes.",
+            "Top-level fields: title,premise,playerBrief,primaryObjective,successResult,completionResult,objectives,routes. Title is at most 24 Unicode characters.",
+            "PlayerBrief fields: actor,incident,urgency,failureConsequence.",
             "CompletionResult fields: kind,returnMode,summary.",
             "Route fields: routeId,kind,title,factionObjectId(optional),objectiveIds,unlockedByObjectiveIds. Route kind is choice or unlock.",
             "Objective fields: objectiveId,kind,sequence,stage,prerequisiteObjectiveIds,title,objective,completionCriteria,sceneType,locationId,worldObjectIds,actions. Objective kind is main,side,choice.",
@@ -2222,11 +2322,9 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
     const existingPage = status.journey.verification
       ? runtime.epochGetResultPage({ pageId: status.journey.verification.pageId })
       : undefined;
-    if ((existingPage?.payload?.journey?.status === "settled"
-      || existingPage?.payload?.journey?.status === "completed")
-      && existingPage.payload.journey.settlement
-      && existingPage.payload.journey.roleplay
-      && existingPage.payload.journey.viability) {
+    if (existingPage?.payload?.journey?.version === 3
+      && existingPage.payload.journey.outcome.status
+      && existingPage.payload.journey.continuation.publicId) {
       const existingResult = { status, finalVerification: { page: existingPage, duplicate: true } };
       attachEpochEventsForPersistence(
         existingResult,
@@ -2294,6 +2392,7 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
       : worldImpactResultPageProjection(finalizationEffectEvents, hiddenPrerequisites);
     const settlementPage = mirrorFinalization.settlementDecision
       ? {
+          grade: mirrorFinalization.settlementDecision.grade,
           score: {
             breakdown: mirrorFinalization.settlementDecision.score.breakdown,
             mainLineSucceeded: mirrorFinalization.settlementDecision.score.mainLineSucceeded,
@@ -2316,7 +2415,6 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
             policyVersion: mirrorFinalization.settlementDecision.score.policyVersion,
             computedAt: mirrorFinalization.settlementDecision.score.computedAt,
           },
-          tier: mirrorFinalization.settlementDecision.tier,
           ...(mirrorFinalization.settlementDecision.tier !== "未及格"
             ? { reward: mirrorFinalization.settlementDecision.reward }
             : {}),
@@ -2516,7 +2614,6 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
   const compactTransportArray = (value: unknown): readonly unknown[] => Array.isArray(value) ? value : [];
   const compactJourneyForTransport = (value: unknown) => {
     const journey = recordValue(value);
-    const taskPlan = recordValue(journey.taskPlan);
     return {
       journeyId: journey.journeyId,
       agentId: journey.agentId,
@@ -2529,16 +2626,6 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
       episodeIds: compactTransportArray(journey.episodeIds),
       sourceEventIds: compactTransportArray(journey.sourceEventIds),
       version: journey.version,
-      ...(Object.keys(taskPlan).length ? { taskPlan: {
-        version: taskPlan.version,
-        source: taskPlan.source,
-        taskType: taskPlan.taskType,
-        scenarioMapId: taskPlan.scenarioMapId,
-        title: taskPlan.title,
-        primaryObjective: taskPlan.primaryObjective,
-        objectiveCount: compactTransportArray(taskPlan.objectives).length,
-        routeCount: compactTransportArray(taskPlan.routes).length,
-      } } : {}),
       startedAtWorldTime: journey.startedAtWorldTime,
       dueAtWorldTime: journey.dueAtWorldTime,
       dueAtRealTime: journey.dueAtRealTime,
@@ -2556,6 +2643,9 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
       title: mission.title,
       playerObjective: mission.playerObjective,
       primaryObjective: mission.primaryObjective,
+      actor: mission.actor,
+      urgency: mission.urgency,
+      stakes: mission.stakes,
       status: mission.status,
       currentTaskId: mission.currentTaskId,
       tasks: compactTransportArray(mission.tasks).map((value) => {
@@ -2565,12 +2655,10 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
           sequence: task.sequence,
           title: task.title,
           objective: task.objective,
-          completionCriteria: task.completionCriteria,
           status: task.status,
         };
       }),
       outcome: mission.outcome,
-      adjudication: mission.adjudication,
     };
   };
   const compactEpisodeForTransport = (value: unknown) => {
@@ -2583,8 +2671,7 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
       phase: episode.phase,
       type: episode.type,
       title: episode.title,
-      generatedTaskObjective: episode.generatedTaskObjective,
-      settlement: episode.settlement,
+      outcomeSummary: recordValue(episode.settlement).outcomeSummary,
       ...(Object.keys(serverFacts).length ? { serverFacts: {
         sourceEventIds: serverFacts.sourceEventIds,
         action: serverFacts.action,
@@ -2608,7 +2695,7 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
     const finalVerification = recordValue(recordValue(result).finalVerification);
     const page = recordValue(finalVerification.page);
     const partialPersistence = currentMcpRequestContext()?.persistPartial;
-    if (!partialPersistence || Object.keys(page).length === 0) return;
+    if (!partialPersistence || finalVerification.duplicate === true || Object.keys(page).length === 0) return;
     // The compact response intentionally exposes only a small public link.
     // Persist the complete server-authored page before that projection discards
     // its story and shared-world evidence.
@@ -2712,7 +2799,6 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
           expectedVersion: contract.expectedVersion,
           expiresAt: contract.expiresAt,
           ruleVersion: contract.ruleVersion,
-          taskObjective: contract.taskObjective,
           ...(firstSignedAction ? { verification: {
             signatureAlgorithm: firstSignedAction.signatureAlgorithm,
             signatureVersion: firstSignedAction.signatureVersion,
@@ -2721,7 +2807,7 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
             serverPublicKey: firstSignedAction.serverPublicKey,
           } } : {}),
         } : null,
-        actionOptions: result.proposal.actionOptions,
+        actionOptions: compactActionOptions,
         expectedVersion: result.proposal.expectedVersion,
       },
       fullStateTool: "obsidian_epoch.journey_status",
@@ -2755,8 +2841,6 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
         reward: settledAction.reward,
         recordedAt: settledAction.recordedAt,
       },
-      taskAdjudication: value.taskAdjudication,
-      rewardGrant: value.rewardGrant,
       ...(Object.keys(worldCommit).length ? { worldCommit: {
         status: worldCommit.status,
         reason: worldCommit.reason,
@@ -2847,8 +2931,6 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
     await persistCompleteJourneyVerificationBeforeCompactTransport(result);
     const value = recordValue(result);
     const journey = recordValue(value.journey);
-    const storyReport = recordValue(value.storyReport);
-    const evaluation = recordValue(storyReport.evaluation);
     const phase6Settlement = recordValue(value.phase6Settlement);
     const receipt = recordValue(phase6Settlement.receipt);
     const resultPage = recordValue(phase6Settlement.resultPage);
@@ -2890,45 +2972,42 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
     collectSettlementFindings(phase6Settlement);
     const finalVerification = recordValue(value.finalVerification);
     const verificationPage = recordValue(finalVerification.page);
+    const playerJourney = recordValue(recordValue(verificationPage.payload).journey);
+    const settledPlayerJourney = playerJourney.version === 3 ? {
+      version: playerJourney.version,
+      journeyId: playerJourney.journeyId,
+      identity: playerJourney.identity,
+      mission: playerJourney.mission,
+      outcome: playerJourney.outcome,
+      narrativeBeats: compactTransportArray(playerJourney.narrativeBeats),
+      grade: playerJourney.grade,
+      settlement: playerJourney.settlement,
+      nextAction: playerJourney.nextAction,
+      continuation: playerJourney.continuation,
+    } : undefined;
+    const terminalJourney = ["settled", "completed", "cancelled", "identity_ended"].includes(String(journey.status));
+    if (terminalJourney && !settledPlayerJourney) {
+      throw new Error("journey_v3_result_required");
+    }
     const economyActions = compactEconomyActionsForTransport(value.economyActions);
     return preserveCompactTransportEvents({
       authority: "server_journey_status",
-      transportVersion: "journey_status.compact.v1",
-      journey: compactJourneyForTransport(journey),
-      mission: compactMissionForTransport(value.mission),
-      episodeSummaries: compactTransportArray(value.episodes).slice(-6).map((entry) => {
+      transportVersion: "journey_status.compact.v3",
+      ...(settledPlayerJourney ? { playerJourney: settledPlayerJourney } : {
+        journey: compactJourneyForTransport(journey),
+        mission: compactMissionForTransport(value.mission),
+        episodeSummaries: compactTransportArray(value.episodes).slice(-6).map((entry) => {
         const episode = recordValue(entry);
         const settlement = recordValue(episode.settlement);
-        const objective = recordValue(episode.generatedTaskObjective);
-        const taskObjective = recordValue(settlement.taskObjective);
         return {
           episodeId: episode.episodeId,
           phase: episode.phase,
           type: episode.type,
           title: episode.title,
-          objectiveId: objective.objectiveId ?? taskObjective.objectiveId,
-          completionKind: taskObjective.completionKind,
           outcomeSummary: settlement.outcomeSummary,
-          canonicalEventIds: settlement.canonicalEventIds,
         };
+        }),
       }),
-      taskAdjudication: value.taskAdjudication,
-      rewardGrant: value.rewardGrant,
-      ...(Object.keys(storyReport).length ? { storyReport: {
-        kind: storyReport.kind,
-        version: storyReport.version,
-        journeyId: storyReport.journeyId,
-        profile: storyReport.profile,
-        resolution: storyReport.resolution,
-        evaluation: {
-          taskCompletionGrade: evaluation.taskCompletionGrade,
-          identityFidelityPercent: evaluation.identityFidelityPercent,
-          rewards: evaluation.rewards,
-          rewardConversion: evaluation.rewardConversion,
-          playerImpact: evaluation.playerImpact,
-        },
-        sourceEventIds: storyReport.sourceEventIds,
-      } } : {}),
       ...(Object.keys(phase6Settlement).length ? { phase6Settlement: {
         ok: phase6Settlement.ok,
         status: phase6Settlement.status,
@@ -3070,6 +3149,7 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
 
   // Journey handlers — extracted to mcpToolsJourney.ts.
   registerJourneyHandlers(handlers, runtime, {
+    journeyMatchService,
     startJourneyWithSampling,
     compactJourneyStartForTransport,
     compactJourneyProposalForTransport: compactJourneyProposalForTransport as (result: unknown) => unknown,
@@ -3080,7 +3160,7 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
     ) => {
       const result = await runtime.epochCommitJourneyIntent(args);
       if (options.externalTransport && currentMcpRequestContext()?.persistPartial) {
-        const externalResult = { ...result };
+        const externalResult = preservePersistenceMetadataForExternalTransport(result);
         if (isMcpResultAlreadyPersisted(result)) markMcpResultAlreadyPersisted(externalResult);
         return externalResult;
       }
@@ -3124,18 +3204,42 @@ export function createAgentWorldMcpRuntime(options: McpRuntimeOptions = {}): Age
     serverInfo: MCP_SERVER_INFO,
     capabilities: { tools: {}, prompts: {} },
     runtime,
+    journeyMatchService,
     listTools: () => AGENT_WORLD_TOOLS.map((tool) => ({ ...tool, inputSchema: { ...tool.inputSchema } })),
     callTool: async (name: string, args: AnyRecord = {}) => {
       assertLegacyAgentWorldToolRemoved(name);
+      if (isJourneyLegacyToolName(name)) throw new Error("method_not_found");
       const handler = handlers.get(name);
       if (!handler) throw new Error(`unknown_tool:${name}`);
+      const journeyCall = await journeyDomainContextForCall(runtime, journeyMatchService, name, args || {});
       // Validate input against tool schema
       const toolDef = AGENT_WORLD_TOOLS.find((t) => t.name === name);
+      if (!toolDef) throw new Error(`unknown_tool:${name}`);
       if (toolDef?.inputSchema) {
-        validateToolInput(name, args || {}, toolDef.inputSchema as Record<string, unknown>);
+        validateToolInput(name, journeyCall.schemaArgs, toolDef.inputSchema as Record<string, unknown>);
+      }
+      // The generic MCP validator enforces the public field allowlist.  The
+      // Journey contract validator additionally enforces required fields,
+      // bounds, nested contexts and the no-client-authority rules before a
+      // handler can observe the request.
+      if (name === "obsidian_epoch.select_journey_task") {
+        assertJourneyTaskSelection(journeyCall.handlerArgs || {});
+      } else if (name === "obsidian_epoch.act_journey") {
+        assertJourneyActInput(journeyCall.handlerArgs || {});
+      } else if (isJourneyToolName(name) && (name === "obsidian_epoch.list_journey_tasks" || name === "obsidian_epoch.journey_status")) {
+        // These operations deliberately accept an empty object only.  The
+        // public schema/unknown-field check above rejects selectors and
+        // ownership claims; server session state supplies the rest.
+        if (Object.keys(args || {}).length !== 0) throw new JourneyContractError("invalid_params");
       }
       try {
-        return toolResult(await handler(args || {}));
+        const result = await handler(journeyCall.handlerArgs || {});
+        if (journeyCall.activeMatch && journeyCall.identity) {
+          for (const fact of terminalFactsFromDomainResult(result)) {
+            await journeyMatchService.terminalService.recordFact(journeyCall.identity, fact);
+          }
+        }
+        return toolResult(result);
       } catch (error) {
         if (recordRejectedCommands && REJECTED_COMMAND_AUDIT_TOOLS.has(name)) {
           try {

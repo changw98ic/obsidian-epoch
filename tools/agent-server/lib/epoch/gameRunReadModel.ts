@@ -108,7 +108,7 @@ function runStatusForPage(page: EpochSharedResultPage): EpochGameRunStatus {
 }
 
 function finalOutcomeSummary(payload: EpochResultPagePayload) {
-  if (payload.journey?.mission?.outcome?.summary) return publicText(payload.journey.mission.outcome.summary);
+  if (payload.journey) return payload.journey.outcome.summary;
   if (payload.runSummary?.runKind === "one_shot_journey" && payload.runSummary.endingReason === "completed") {
     return "完整历程已结算。";
   }
@@ -124,6 +124,37 @@ export function buildEpochGameRunReadModelForResultPage(
   const payload = page.payload;
   if (!payload) return undefined;
   const runSummary = payload.runSummary;
+  if (payload.journey) {
+    const acts: EpochGameRunAct[] = payload.journey.narrativeBeats.map((beat, index) => ({
+      actIndex: index + 1,
+      title: beat.title,
+      summary: beat.observedConsequence,
+      startedAt: runSummary?.startedAt,
+      settledAt: runSummary?.settledAt || page.createdAt,
+      sourceKind: "journey_step",
+      sourceId: beat.evidenceRefs[0],
+      auditUrl: beat.evidenceRefs[0]
+        ? `/epoch/audit/${encodeURIComponent(beat.evidenceRefs[0])}`
+        : undefined,
+    }));
+    return {
+      runId: page.pageId,
+      agentId: payload.progress.agentId || payload.receipt.agentId,
+      explorerId: payload.progress.explorerId || payload.receipt.explorerId,
+      title: payload.journey.mission.title,
+      status: runStatusForPage(page),
+      startedAt: runSummary?.startedAt || page.createdAt,
+      settledAt: runSummary?.settledAt || page.createdAt,
+      publishedAt: page.createdAt,
+      stepCount: acts.length,
+      acts,
+      finalOutcome: {
+        summary: payload.journey.outcome.summary,
+        endingReason: runSummary?.endingReason || "snapshot",
+        settledAt: runSummary?.settledAt || page.createdAt,
+      },
+    };
+  }
   const sourceEvents = sourceEventsForActs(payload);
   const stepCount = Math.max(1, runSummary?.stepCount || sourceEvents.length || 1);
   const acts: EpochGameRunAct[] = Array.from({ length: stepCount }, (_, index) => {

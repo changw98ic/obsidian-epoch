@@ -544,6 +544,7 @@ test("agent server process supports MCP alias and package install smoke", async 
       AGENT_SERVER_HOST: "127.0.0.1",
       AGENT_SERVER_PORT: String(port),
       AGENT_SERVER_DATA_DIR: dataDir,
+      AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY: "install-smoke-continuation-signing-key-0123456789",
     },
   });
   const outputChunks: Buffer[] = [];

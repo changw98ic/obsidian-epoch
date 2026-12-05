@@ -174,6 +174,8 @@ async function startServer(shutdownTimeoutMs: number) {
       AGENT_SERVER_STORE: "sqlite",
       AGENT_SERVER_DATA_DIR: dataDir,
       AGENT_SERVER_SQLITE_PATH: path.join(dataDir, "agent-server.sqlite"),
+      AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY: "server-shutdown-continuation-signing-key-0123456789",
+      AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_ID: "server-shutdown-continuation-v1",
       AGENT_SERVER_MAINTENANCE_ENABLED: "1",
       AGENT_SERVER_MAINTENANCE_INTERVAL_MS: "60000",
       AGENT_SERVER_MAINTENANCE_RUN_ON_START: "0",

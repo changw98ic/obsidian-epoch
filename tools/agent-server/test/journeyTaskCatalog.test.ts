@@ -39,7 +39,7 @@ test("task catalog exposes many concrete routes instead of three hard-coded vari
   assert.ok(routes.some((route) => route.routeKey === "cathedral_entry_trial"));
   assert.ok(routes.some((route) => route.routeKey === "forest_mutant_bounty"));
   assert.ok(routes.some((route) => route.routeKey === "mine_rescue"));
-  assert.ok(routes.every((route) => route.regionId !== "region_gray_harbor"));
+  assert.ok(routes.some((route) => route.routeKey === "gray_harbor_missing_medicine"));
 
   const actionKeys = routes.flatMap((route) => route.actions.map((action) => action.optionKey));
   assert.equal(new Set(actionKeys).size, actionKeys.length);
@@ -49,7 +49,11 @@ test("task catalog exposes many concrete routes instead of three hard-coded vari
     assert.equal(route.actions.find((action) => action.optionKey === route.safeFallbackOptionKey)?.completesMission, false);
     assert.ok(route.worldObjects.some((object) => object.id === route.locationId));
     assert.ok(route.participantIds.length > 0);
-    assert.doesNotMatch(`${route.title}${route.premise}`, /灰港|民务账房|盐票账册/u);
+    if (route.regionId === "region_gray_harbor") {
+      assert.match(`${route.title}${route.premise}`, /灰港北仓|药品运送清单|盐票账册/u);
+    } else {
+      assert.doesNotMatch(`${route.title}${route.premise}`, /灰港|民务账房|盐票账册/u);
+    }
   }
 });
 

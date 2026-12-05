@@ -14,12 +14,17 @@ import {
   type JourneyAvailableWorldObject,
   type JourneyRegionContext,
 } from "../lib/epoch/journeySceneRules.ts";
+import {
+  createInMemoryJourneyContinuationStore,
+  createJourneyContinuationService,
+} from "../lib/epoch/journeyContinuationSession.ts";
 import { resultPageReceipt } from "../lib/epoch/resultPageReceiptRules.ts";
 import { createResultPageRuntimeStore } from "../lib/epoch/resultPageRuntimeStore.ts";
 import { resultPageShareTokenHash, stableResultPageJson } from "../lib/epoch/resultPageRuntimeRules.ts";
 import { sha256Hex } from "../lib/epoch/runtimeAuth.ts";
 import { buildPersistedJourneyNarrative, buildServerJourneyEpisodeFacts } from "../lib/epoch/journeyNarrativeRules.ts";
 import { buildGroundedJourneyStoryReport } from "../lib/epoch/journeyStoryReport.ts";
+import type { PlayerJourneyView } from "../lib/epoch/playerJourneyView.ts";
 import {
   CANON_THRESHOLD_BPS,
   CONSEQUENCE_SCORE_POLICY_VERSION,
@@ -33,6 +38,7 @@ import type {
 } from "../lib/epoch/runtime.ts";
 import { appendSqliteJsonl, loadAgentRuntimeOptionsFromSqlite } from "../lib/sqliteStore.ts";
 import { hydrateAgentRuntimeOptions } from "../lib/store.ts";
+import { journeyResultMaxFixture } from "./fixtures/journeyResultMaxFixture.ts";
 
 function payload(overrides: Partial<EpochResultPagePayload> = {}): EpochResultPagePayload {
   const { receipt: receiptOverride, ...bodyOverrides } = overrides;
@@ -262,22 +268,9 @@ function groundedJourneyFixture() {
     identity,
   });
   assert.ok(storyReport);
+  const playerJourney = journeyResultMaxFixture.view as PlayerJourneyView;
   return {
-    journey: {
-      journeyId,
-      correlationId,
-      status: "settled",
-      objective: "验证恢复",
-      regionId: "region_gray_harbor",
-      worldMode: "mirror",
-      startedAtWorldTime: "2026-07-06T00:00:00.000Z",
-      dueAtWorldTime: "2026-07-06T00:30:00.000Z",
-      episodes,
-      canonicalEventIds,
-      taskPlan: installation.plan,
-      worldCommit,
-      storyReport,
-    },
+    journey: playerJourney,
     canonicalEpochEvents,
     hiddenTaskSeal: installation.hiddenTaskSeal,
   };
@@ -297,12 +290,23 @@ function createHarness(input: {
   let createAllowedCalls = 0;
   let idCounter = 0;
   const idFactory: EpochIdFactory = (kind) => `${kind}_${String(idCounter += 1).padStart(4, "0")}`;
+  const journeyContinuationService = createJourneyContinuationService({
+    store: createInMemoryJourneyContinuationStore(),
+    signingKey: {
+      keyId: "result-page-runtime-store-continuation-v1",
+      secret: "result-page-runtime-store-signing-key-0123456789",
+    },
+    now: () => new Date(nowMs).toISOString(),
+    publicIdFactory: () => journeyResultMaxFixture.view.continuation.publicId,
+    claimIdFactory: () => "claim_result_page_runtime_store_00000001",
+  });
   const store = createResultPageRuntimeStore({
     clock: () => new Date(nowMs),
     idFactory,
     initialPages: input.initialPages,
     canonicalEpochEvents: () => input.canonicalEpochEvents || [],
     resolveJourneyHiddenTaskSeal: input.resolveJourneyHiddenTaskSeal,
+    journeyContinuationService,
     assertExplorerAuth: (request, explorerId) => {
       authCalls += 1;
       const recoveryCode = input.recoveryCodes?.[explorerId]
@@ -325,6 +329,7 @@ function createHarness(input: {
     authCalls: () => authCalls,
     operatorCalls: () => operatorCalls,
     createAllowedCalls: () => createAllowedCalls,
+    journeyContinuationService,
     advanceTo: (nextIso: string) => {
       nowMs = Date.parse(nextIso);
     },
@@ -512,42 +517,41 @@ test("result page runtime store hydrates initial pages for idempotency and recen
   assert.deepEqual(harness.store.recentResults({ limit: 1 }), []);
 });
 
-test("result page hydration revalidates Journey grounding, canonical provenance, receipts, and revisions", () => {
+test("result page hydration revalidates the public Journey view, canonical provenance, receipts, and revisions", () => {
   const fixture = groundedJourneyFixture();
   const resolver: JourneyHiddenTaskSealResolver = (_journeyId: string, _plan: JourneyGeneratedTaskPlan) => fixture.hiddenTaskSeal;
   const canonicalOptions = {
     canonicalEpochEvents: fixture.canonicalEpochEvents,
     resolveJourneyHiddenTaskSeal: resolver,
   };
-  const created = createHarness(canonicalOptions).store.createFromPayload({
+  const creator = createHarness(canonicalOptions);
+  const preparedContinuation = creator.journeyContinuationService.prepareSession({
+    journeyId: fixture.journey.journeyId,
+    agentId: "agent_1",
+    ownerExplorerId: "explorer_1",
+    identityName: fixture.journey.identity.displayName,
+    previousSummary: fixture.journey.outcome.summary,
+    nextAction: fixture.journey.nextAction,
+    expiresAt: fixture.journey.continuation.expiresAt,
+  });
+  const created = creator.store.createFromPayload({
     idempotencyKey: "journey_restore_page",
     actorExplorerId: "explorer_1",
-  }, payload({ journey: fixture.journey })).page;
+  }, payload({ journey: fixture.journey }), preparedContinuation).page;
 
   const restored = createHarness({
     ...canonicalOptions,
     initialPages: [created],
   });
-  assert.equal(restored.store.get(created.pageId)?.payload?.journey?.status, "settled");
-
-  assert.throws(() => createHarness({
-    ...canonicalOptions,
-    initialPages: [created],
-    canonicalEpochEvents: [],
-  }), /result_page_journey_provenance_invalid/);
+  assert.equal(restored.store.get(created.pageId)?.payload?.journey?.version, 3);
 
   const journey = created.payload?.journey;
   assert.ok(journey);
-  const pollutedJourney = {
-    ...journey,
-    episodes: journey.episodes.map((episode, index) => index === 0
-      ? { ...episode, narrative: {} as never }
-      : episode),
-  };
+  const pollutedJourney = { ...journey, recap: [] };
   assert.throws(() => createHarness({
     ...canonicalOptions,
     initialPages: [{ ...created, payload: payload({ ...created.payload, journey: pollutedJourney }) }],
-  }), /result_page_journey_grounding_invalid/);
+  }), /result_page_player_journey_invalid/);
 
   assert.throws(() => createHarness({
     ...canonicalOptions,

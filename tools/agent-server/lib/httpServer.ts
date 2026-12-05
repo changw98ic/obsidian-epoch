@@ -11,6 +11,7 @@ import { handleEpochGameplayRoutes } from "./http/gameplayRoutes.ts";
 import { handleEpochHostedRoutes } from "./http/hostedRoutes.ts";
 import { handleEpochIdentityRoutes } from "./http/identityRoutes.ts";
 import { handleEpochInstallRoutes } from "./http/installRoutes.ts";
+import { handleEpochJourneyRoutes } from "./http/journeyRoutes.ts";
 import { handleLegacyRuntimeRoutes } from "./http/legacyRoutes.ts";
 import { handleEpochMcpRoutes } from "./http/mcpRoutes.ts";
 import { handleEpochNarrativeRoutes } from "./http/narrativeRoutes.ts";
@@ -34,7 +35,6 @@ import {
   sendJsonDownload,
   sendTextDownload,
 } from "./http/response.ts";
-import { handleEpochResultRoutes } from "./http/resultRoutes.ts";
 import { handleEpochSeasonRoutes } from "./http/seasonRoutes.ts";
 import { handleEpochSocietyRoutes } from "./http/societyRoutes.ts";
 import { handleEpochWorldRoutes } from "./http/worldRoutes.ts";
@@ -72,6 +72,7 @@ import {
 } from "./epochPersistence.ts";
 import { assertCausalWorldEventV1 } from "./epoch/causalContracts.ts";
 import { causalWorldEventToEpochEvent } from "./epoch/causalEpochAdapter.ts";
+import type { ModelAdapter } from "./modelAdapter.ts";
 
 type AgentWorldRuntime = ReturnType<typeof createAgentWorldRuntime>;
 type PersistEpochResult = (result: unknown) => Promise<number>;
@@ -100,11 +101,20 @@ type HttpServerOptions = {
   mcpBearerToken?: string;
   playerMcpAccessTokens?: PlayerMcpAccessTokenStore;
   playerMcpTokenTtlMs?: number;
+  /** Accepted only so old callers fail at their route, never wired into v1. */
+  journeyContinuationService?: unknown;
   publicRegistrationProtection?: PublicRegistrationProtectionConfig;
   publicReleaseEvidenceStore?: PublicReleaseEvidenceStore;
   allowLegacyHttpIdentityRegistration?: boolean;
   worldMemorySearch?: (input: AnyRecord) => Promise<unknown>;
   worldKnowledgeSearch?: (input: AnyRecord) => Promise<unknown>;
+  /**
+   * Server-authoritative model adapter used by the MCP runtime's journey
+   * story generator. When omitted, story generation degrades to the empty
+   * (ledger-fallback) story. Forwarded as epoch.modelAdapter into the MCP
+   * runtime so journeyStoryGeneratorFromEpoch can build a generator.
+   */
+  modelAdapter?: ModelAdapter;
 };
 
 interface AgentHealthOptions {
@@ -783,6 +793,7 @@ export function createAgentHttpServer({
   allowLegacyHttpIdentityRegistration = false,
   worldMemorySearch,
   worldKnowledgeSearch,
+  modelAdapter,
 }: HttpServerOptions) {
   const persistenceGuard = configuredPersistenceGuard || createEpochPersistenceGuard();
   const mutationCoordinator = configuredMutationCoordinator || createEpochMutationCoordinator();
@@ -797,6 +808,7 @@ export function createAgentHttpServer({
     authoritativeIdentityIssuance: true,
     worldMemorySearch,
     worldKnowledgeSearch,
+    ...(modelAdapter ? { epoch: { modelAdapter } } : {}),
   });
   const mcpHttpSessions = createMcpHttpSessionRegistry();
   const recoveryCache = createRecoveryHealthCache(
@@ -891,6 +903,25 @@ export function createAgentHttpServer({
     })) {
       return;
     }
+    if (await handleEpochJourneyRoutes({
+      runtime,
+      request,
+      response,
+      method,
+      pathname,
+      allowedOrigins,
+      maxBodyBytes,
+      persistEpochEvents: persistEpochResult,
+      persistEpochResultPage: (result) => persistEpochResultPage(persistJsonl, result, persistenceGuard),
+      readJsonBody,
+      sendJson,
+      sendHtml,
+      queryParams,
+      mcpRuntime,
+      playerMcpAccessTokens,
+    })) {
+      return;
+    }
     if (await handleEpochPlayerAccessRoutes({
       runtime,
       request,
@@ -909,23 +940,6 @@ export function createAgentHttpServer({
       playerMcpTokenTtlMs,
       publicServerBase: publicServerBase(request, canonicalPublicServerBase),
       publicRegistrationProtection,
-    })) {
-      return;
-    }
-    if (await handleEpochResultRoutes({
-      runtime,
-      request,
-      response,
-      method,
-      pathname,
-      allowedOrigins,
-      maxBodyBytes,
-      persistEpochEvents: persistEpochResult,
-      persistEpochResultPage: (result) => persistEpochResultPage(persistJsonl, result, persistenceGuard),
-      readJsonBody,
-      sendJson,
-      sendHtml,
-      queryParams,
     })) {
       return;
     }

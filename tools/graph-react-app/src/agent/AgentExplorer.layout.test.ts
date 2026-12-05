@@ -5,6 +5,7 @@ import test from "node:test";
 
 const agentExplorerCss = readFileSync(new URL("./AgentExplorer.css", import.meta.url), "utf8");
 const agentExplorerTsx = readFileSync(new URL("./AgentExplorer.tsx", import.meta.url), "utf8");
+const agentApiTs = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
 const viteConfigTs = readFileSync(new URL("../../vite.config.ts", import.meta.url), "utf8");
 const appTsx = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 const agentProgressControllerTs = readFileSync(new URL("./agentProgressController.ts", import.meta.url), "utf8");
@@ -2525,6 +2526,14 @@ test("Browser Agent page is an MCP observer instead of a manual game relay", () 
   assert.match(webBridgePlaySurfaceTsx, /网页只用于查看进度、凭证和安装信息/);
   assert.match(webBridgePlaySurfaceTsx, /根据身份、资源、区域事件、行动限制和你的游戏计划，自行决定是否调用其他工具/);
   assert.match(webBridgePlaySurfaceTsx, /复制给 Agent/);
+  assert.match(webBridgePlaySurfaceTsx, /aria-live="polite"/);
+  assert.match(webBridgePlaySurfaceTsx, /aria-label="给 Agent 的 MCP 指令"/);
+  assert.match(agentExplorerTsx, /document\.title = "黑曜纪元 · Agent MCP 观察页"/);
+  assert.match(webBridgePlaySurfaceTsx, /创建我的身份/);
+  assert.doesNotMatch(agentExplorerTsx, /continuationToken|continuationState|getEpochContinuationContext/);
+  assert.doesNotMatch(webBridgePlaySurfaceTsx, /continuationState|续局链接不可用|身份已同步/);
+  assert.doesNotMatch(agentApiTs, /EpochContinuationContext|\/api\/epoch\/continuation\?token=/);
+  assert.match(agentExplorerTsx, /setCurrentAgentId\(unsignedAgentEntry \? ""/);
   assert.doesNotMatch(webBridgePlaySurfaceTsx, /pendingActions|服务器下一步|服务器推荐/);
   assert.doesNotMatch(webBridgePlaySurfaceTsx, /签发行动身份|生成接力回合|网页模型输出|onIssueIdentity|onStartTurn|onSubmitAction|onPublishResult/);
   assert.match(agentExplorerCss, /\.agent-web-play-surface\s*\{/);

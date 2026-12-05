@@ -21,7 +21,7 @@ import {
   type Phase6ScenarioMatrixVersion,
   type Phase6SeedBinding,
   type Phase6VersionBinding,
-} from "./phase6ExperimentRules";
+} from "./phase6ExperimentRules.ts";
 
 type MaybePromise<T> = T | Promise<T>;
 

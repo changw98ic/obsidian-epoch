@@ -1,6 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { MCP_PROTOCOL_VERSION, MCP_SERVER_INFO } from "./mcpConstants.ts";
 import { createAgentWorldRuntime } from "./mcpRuntimeCore.ts";
+import { AGENT_WORLD_TOOLS as CANONICAL_AGENT_WORLD_TOOLS } from "./mcpToolDefinitions.ts";
+import { isJourneyLegacyToolName } from "./epoch/journeyMatchContracts.ts";
+import type { JourneyMatchService } from "./epoch/journeyMatchStore.ts";
 
 export { createAgentWorldRuntime };
 import { adjudicateRun } from "./adjudicator.ts";
@@ -354,6 +357,8 @@ export type AgentWorldMcpRuntime = {
   readonly serverInfo: typeof MCP_SERVER_INFO;
   readonly capabilities: { readonly tools: AnyRecord; readonly prompts: AnyRecord };
   readonly runtime: AgentWorldRuntime;
+  /** Server-authoritative v1 journey state, also used by anonymous result routes. */
+  readonly journeyMatchService?: JourneyMatchService;
   readonly listTools: () => McpToolDefinition[];
   readonly callTool: (name: string, args?: AnyRecord) => Promise<McpToolResult>;
 };
@@ -2006,7 +2011,7 @@ const MCP_TOOL_DEFINITIONS = [
   {
     name: "obsidian_epoch.journey_status",
     title: "Journey status",
-    description: "Read an owner-authorized mission, staged task statuses, grounded episodes and next poll time; settled missions resolve explicitly to completed or failed, include a complete grounded story report, and refresh economyActions from the post-settlement server balance.",
+    description: "Read the owner-authorized diagnostic view of a mission, staged task statuses, grounded episodes and next poll time; this view may include internal planning and settlement evidence. Player-facing settled results are exposed only through journey_status_compact and the linked version 3 result page.",
     inputSchema: objectSchema({
       journeyId: { type: "string" },
       recoveryCode: { type: "string" },
@@ -2016,7 +2021,7 @@ const MCP_TOOL_DEFINITIONS = [
   {
     name: "obsidian_epoch.journey_status_compact",
     title: "Journey status (compact external-agent transport)",
-    description: "Read the same owner-authorized journey and Phase 6 finalization through a bounded status, version, receipt, result-page and economyActions projection for external MCP agents.",
+    description: "Read a bounded player-facing Journey status for external MCP agents; settled journeys return the canonical version 3 PlayerJourneyView, result-page link and economyActions without internal task-plan or duplicate reward fields.",
     inputSchema: objectSchema({
       journeyId: { type: "string" },
       recoveryCode: { type: "string" },
@@ -3961,8 +3966,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
 ];
 
-export const AGENT_WORLD_TOOLS = MCP_TOOL_DEFINITIONS
-  .filter((tool) => !REMOVED_LEGACY_AGENT_WORLD_TOOLS.has(tool.name));
+export const AGENT_WORLD_TOOLS = CANONICAL_AGENT_WORLD_TOOLS;
 
 export function epochAgentWorldToolNames() {
   return AGENT_WORLD_TOOLS
@@ -4132,6 +4136,7 @@ export function createAgentWorldRemoteMcpRuntime(options: {
     listTools: () => AGENT_WORLD_TOOLS.map((tool) => ({ ...tool, inputSchema: { ...tool.inputSchema } })),
     callTool: async (name: string, args: AnyRecord = {}) => {
       assertLegacyAgentWorldToolRemoved(name);
+      if (isJourneyLegacyToolName(name)) throw new Error("method_not_found");
       const forwardedArgs = name === "obsidian_epoch.quickstart" ? { serverBase, ...(args || {}) } : (args || {});
       const response = await fetchFn(`${serverBase}/api/epoch/mcp/tools/call`, {
         method: "POST",

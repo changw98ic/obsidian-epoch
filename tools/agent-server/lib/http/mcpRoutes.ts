@@ -211,6 +211,9 @@ function mcpRuntimeForRequest(
     listTools: () => context.mcpRuntime.listTools()
       .filter((tool) => ANONYMOUS_MCP_TOOL_NAMES.has(String(tool.name))),
     callTool: async (name, args = {}) => {
+      if (name === "obsidian_epoch.resume_journey") {
+        return context.mcpRuntime.callTool(name, args);
+      }
       if (!ANONYMOUS_MCP_TOOL_NAMES.has(name)) throw new Error("mcp_bootstrap_tool_forbidden");
       if (name === "obsidian_epoch.register_explorer") {
         return registerAnonymousMcpExplorer(context, args);
@@ -290,9 +293,12 @@ export async function handleEpochMcpRoutes(context: McpRouteContext): Promise<bo
     : undefined;
   if (PROTECTED_MCP_PATHS.has(pathname) && !requestAuth) {
     response.setHeader("www-authenticate", "Bearer realm=\"obsidian-epoch-mcp\"");
+    const authenticationError = playerMcpAccessTokens
+      ? "player_auth_required"
+      : "authentication_required";
     const body = pathname === "/mcp" || pathname === "/api/epoch/mcp"
-      ? mcpJsonRpcErrorResponse(null, -32001, "authentication_required")
-      : { error: "mcp_auth_required" };
+      ? mcpJsonRpcErrorResponse(null, -32001, authenticationError)
+      : { error: playerMcpAccessTokens ? "player_auth_required" : "mcp_auth_required" };
     context.sendJson(request, response, 401, body, allowedOrigins);
     return true;
   }

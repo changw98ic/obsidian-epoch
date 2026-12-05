@@ -8,10 +8,7 @@ import type { EpochAgentIdentity } from "./gameCore.ts";
 import type { InternalQuestOffer } from "./journeyOfferRules.ts";
 import type { JourneyOfferRuntime } from "./journeyOfferRuntime.ts";
 import { buildJourneyAlbum } from "./journeyAlbumReadModel.ts";
-import {
-  buildGroundedJourneyStoryReport,
-  type GroundedJourneyStoryReport,
-} from "./journeyStoryReport.ts";
+import { buildGroundedJourneyStoryReport } from "./journeyStoryReport.ts";
 import { buildJourneyInteractionLog } from "./journeyInteractionLog.ts";
 import { buildJourneyMission } from "./journeyMissionReadModel.ts";
 import { buildAnnualLifeChronicle, monthlyLifeReports } from "./lifeChronicleReadModel.ts";
@@ -51,8 +48,6 @@ export interface AgentCompanionEpochSurface {
   readonly economyActions?: (input?: UnknownRecord) => unknown;
   readonly publicIdentity?: (input?: UnknownRecord) => unknown;
   readonly events: (input?: UnknownRecord) => unknown;
-  /** Returns the immutable result-page revision linked to a settled journey. */
-  readonly getResultPage?: (input?: UnknownRecord) => unknown;
   /** Returns the unfiltered canonical suffix at this absolute offset; providers must never renumber it. */
   readonly interactionEvents?: (offset?: number) => readonly EpochEvent[];
   /**
@@ -107,44 +102,6 @@ function isEpochAgentIdentity(value: unknown): value is EpochAgentIdentity {
     && typeof value.generation === "number"
     && (value.status === "active" || value.status === "archived")
     && typeof value.lifetime.startedAt === "string";
-}
-
-function exactStringArray(value: unknown, expected: readonly string[]) {
-  return Array.isArray(value)
-    && value.length === expected.length
-    && value.every((entry, index) => typeof entry === "string" && entry === expected[index]);
-}
-
-function filedStoryReportFromPage(value: unknown, journey: EpochJourney): GroundedJourneyStoryReport | undefined {
-  if (!isRecord(value)
-    || value.pageId !== journey.verification?.pageId
-    || value.status === "deleted"
-    || !isRecord(value.payload)
-    || !isRecord(value.payload.journey)) return undefined;
-  const filedJourney = value.payload.journey;
-  if (filedJourney.journeyId !== journey.journeyId || !Array.isArray(filedJourney.episodes)) return undefined;
-  const filedEpisodeIds = filedJourney.episodes.flatMap((episode) =>
-    isRecord(episode) && typeof episode.episodeId === "string" ? [episode.episodeId] : []);
-  if (!exactStringArray(filedEpisodeIds, journey.episodeIds) || !isRecord(filedJourney.storyReport)) return undefined;
-  const report = filedJourney.storyReport;
-  if (report.kind !== "grounded_story_report"
-    || report.version !== 3
-    || report.journeyId !== journey.journeyId
-    || typeof report.storyId !== "string"
-    || typeof report.title !== "string"
-    || typeof report.summary !== "string"
-    || typeof report.storyContent !== "string"
-    || typeof report.narrative !== "string"
-    || !isRecord(report.profile)
-    || !isRecord(report.storyElements)
-    || !isRecord(report.evaluation)
-    || !isRecord(report.structure)
-    || !isRecord(report.resolution)
-    || !Array.isArray(report.chapters)
-    || !Array.isArray(report.sourceEventIds)
-    || !report.sourceEventIds.every((eventId) => typeof eventId === "string")
-    || !exactStringArray(report.episodeIds, journey.episodeIds)) return undefined;
-  return report as unknown as GroundedJourneyStoryReport;
 }
 
 function requiredString(value: unknown, field: string) {
@@ -727,7 +684,7 @@ export class AgentCompanionRuntime {
           })
         : undefined;
       const storyReport = taskPlan && hiddenTaskSeal && terminalMissionReady
-        ? this.#filedStoryReport(record.journey) ?? buildGroundedJourneyStoryReport({
+        ? buildGroundedJourneyStoryReport({
             journeyId: record.journey.journeyId,
             status: record.journey.status,
             objective: record.journey.mandate.objective,
@@ -824,8 +781,6 @@ export class AgentCompanionRuntime {
     const projection = this.#journey.projection();
     const album = buildJourneyAlbum(projection, agentId, {
       storyReportForJourney: (journey) => {
-        const filed = this.#filedStoryReport(journey);
-        if (filed) return filed;
         const episodes = journey.episodeIds
           .map((episodeId) => projection.episodes[episodeId])
           .filter(Boolean);
@@ -970,7 +925,7 @@ export class AgentCompanionRuntime {
           .filter(Boolean);
         const taskPlan = this.#requiredTaskPlan(record.journey);
         const hiddenPrerequisiteLinks = this.#hiddenPrerequisiteLinksForPlan(taskPlan);
-        const storyReport = this.#filedStoryReport(record.journey) ?? buildGroundedJourneyStoryReport({
+        const storyReport = buildGroundedJourneyStoryReport({
           journeyId: record.journey.journeyId,
           status: record.journey.status,
           objective: record.journey.mandate.objective,
@@ -1028,15 +983,6 @@ export class AgentCompanionRuntime {
       changedJourneyIds: changedJourneyEvents.map((event) => event.journeyId),
     });
     return journeyProjection;
-  }
-
-  #filedStoryReport(journey: EpochJourney) {
-    if (!journey.verification || !this.#epoch.getResultPage) return undefined;
-    const report = filedStoryReportFromPage(
-      this.#epoch.getResultPage({ pageId: journey.verification.pageId }),
-      journey,
-    );
-    return report;
   }
 
   #identityForJourney(journey: EpochJourney) {
@@ -1145,7 +1091,6 @@ export class AgentCompanionRuntime {
       tags: ["region", "scenario_map"],
     };
     const taskType = journey.taskRequest?.taskType ?? journey.mandate.objective;
-    const installedObjectIds = new Set(journey.taskPlan?.objectives.flatMap((objective) => objective.worldObjectIds) ?? []);
     const affiliationScores = new Map<string, number>((Array.isArray(progress.factionStandings)
       ? progress.factionStandings
       : []).flatMap((value) => {
@@ -1153,11 +1098,7 @@ export class AgentCompanionRuntime {
         return [[value.factionId, value.score] as const];
       }));
     const mapObjects = worldObjects(regionInfo, canonicalRegionId)
-      .filter((object) =>
-        object.id !== journey.agentId
-        && (object.type !== "npc"
-          || installedObjectIds.has(object.id)
-          || !object.sourceFactIds.some((sourceFactId) => sourceFactId.startsWith("world:catalog:"))))
+      .filter((object) => object.id !== journey.agentId)
       .map((object) => affiliationScores.has(object.id)
         ? {
             ...object,
@@ -1165,7 +1106,10 @@ export class AgentCompanionRuntime {
           }
         : object)
       .sort((left, right) => (affiliationScores.get(right.id) || 0) - (affiliationScores.get(left.id) || 0));
-    const taskCast = journeyScopedNpcObjects({
+    const hasNamedCatalogNpc = mapObjects.some((object) =>
+      object.type === "npc"
+      && object.sourceFactIds.some((sourceFactId) => sourceFactId.startsWith("world:catalog:")));
+    const taskCast = hasNamedCatalogNpc ? [] : journeyScopedNpcObjects({
       journeyId: journey.journeyId,
       regionId: canonicalRegionId,
       taskType,

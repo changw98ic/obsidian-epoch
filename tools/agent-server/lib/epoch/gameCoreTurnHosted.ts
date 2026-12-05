@@ -672,7 +672,9 @@ export function createTurnHostedCommands(ctx: GameCoreTurnHostedContext) {
           return score + (objectiveKind === "side" ? 8 : 6);
         }, 0))
       : 0;
-    const journeyResolution = session.sceneContract && signedJourneyAction?.taskObjectiveId
+    const journeyResolution = session.sceneContract
+      && signedJourneyAction
+      && (signedJourneyAction.taskObjectiveId || signedJourneyAction.optionKey === "recall_without_objective")
       ? resolveJourneyAction({
           agentId: session.agentId,
           journeyId: session.sceneContract.journeyId,
@@ -698,6 +700,12 @@ export function createTurnHostedCommands(ctx: GameCoreTurnHostedContext) {
             .filter((item): item is EpochInventoryItem => Boolean(item)),
           participantTargetCount: signedJourneyAction.targetEntityIds.filter((targetId) =>
             session.sceneContract?.participants.some((participant) => participant.id === targetId)).length,
+          ...(signedJourneyAction.optionKey === "recall_without_objective" ? {
+            forcedFailure: {
+              reason: "safe_recall" as const,
+              preparationSteps: [],
+            },
+          } : {}),
         })
       : undefined;
     const completedJourneyObjective = journeyResolution?.completionKind === "complete"

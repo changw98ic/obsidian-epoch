@@ -8,7 +8,7 @@ type AnyRecord = Record<string, unknown>;
 
 export const PUBLIC_TEXT_SECRET_INPUT_KEYS = SECRET_FIELD_NAMES;
 
-const AUDIT_REDACTED_KEYS = /api.?key|secret|token|signature|visibleText|transcript|private/i;
+const AUDIT_REDACTED_KEYS = /api.?key|secret|token|signature|visibleText|transcript|private|resume.?context|continuation.?id/i;
 
 export function assertNoRequestSecretMaterialInPublicText(input: AnyRecord, text: unknown) {
   if (containsSecretMaterial(text, input)) throw new Error("secret_material_detected");

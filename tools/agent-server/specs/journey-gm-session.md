@@ -1,10 +1,12 @@
 # 黑曜纪元 Journey GM Session Spec
 
-> 版本: draft-4
-> 日期: 2026-08-01
-> 状态: 设计中
+> 版本: draft-5
+> 日期: 2026-08-02
+> 状态: 已审查；实现未完全对齐
 
 ### 变更记录
+
+- draft-5: 完成实现复审，明确设计稿与当前 GM MCP 路径之间的阻断差距；在补齐状态提交、世界/NPC/时钟快照、一致性复查和失败重试前，不得把 GM 模式标记为可公开验收。
 
 - draft-4: 对齐现有代码接口（审查修订）
   - 修正 EpochMutationCoordinator 方法名（coordinate → run，epochPersistence.ts:14-18）
@@ -25,6 +27,35 @@
   - 一致性保障（事实/NPC/判例一致性检查）
   - 硬规则预检（代码层先拦截明显的不可能）
 - draft-1: 初始版本
+
+## 0.1 实现复审结论（2026-08-02）
+
+### 审查对象与读者
+
+本文面向实现 GM 会话、审查运行时安全性和编写集成测试的工程师。复审范围是本文的流程、状态边界、MCP 合同和持久化假设，与当前 `mcpRuntimeCore.ts`、`gmModeRules.ts`、`agentCompanionRuntime.ts`、`journeyRuntime.ts` 及 `gmMode.test.ts` 对照。
+
+### 结论
+
+当前代码已经提供了 GM 的三个 MCP 工具、GM 状态转换、自由行动的两次模型调用、episode 事件落账、幂等键和 GM 结算；这些部分可以作为后续实现的骨架。但当前实现仍只是“把模型结果写成一条 Journey episode”，不是本稿 §10.1 描述的完整世界回合。因此本稿保持“实现未完全对齐”，不能以现有 `journey_gm_act` 的返回值宣称状态、NPC 或世界已经发生了对应变化。
+
+### 已核实的实现差距
+
+| 优先级 | 设计要求 | 当前证据 | 公开验收前的处理 |
+|---|---|---|---|
+| 阻断 | 一次行动原子更新角色、NPC、世界、时钟和 Journey | `mcpRuntimeCore.ts:3872-3976` 只构建裁决/叙事并调用 `commitGMEpisode`；`agentCompanionRuntime.ts:1352-1367` 和 `journeyRuntime.ts:854-898` 只追加 `journey_episode_recorded` | 增加统一事务入口；所有状态变更和持久化成功后才返回结果，失败时整回合不留半成品 |
+| 阻断 | 裁决输入必须含真实世界、NPC、时钟和已知事实 | `GMWorldState` 及 `buildWorldState`（`gmModeRules.ts:53-63,207-237`）只有角色、Journey 和 episodes；没有 NPC/world/clock 快照，`buildKnownFacts` 还把 `storyBeat.outcomeSummary` 当成已知事实 | 扩展带版本号的快照；只把 confirmed facts 作为已知事实，传闻单独注入 |
+| 高 | 硬规则必须在模型前拦截且边界计算正确 | `gmModeRules.ts:261-291` 只检查“花钱”正则、体力和生命；`applyDataBoundaries`（`299-332`）没有设备/位置/时间/非有限数校验，NPC 态度也没有叠加当前值 | 加入结构化输入校验、设备/位置/资源/时间规则，并对数值和 NPC 合并做服务端校验 |
+| 高 | 一致性冲突最多复查一次，模型失败可重试并拒收 | `journeyGMActRuntime` 在 `mcpRuntimeCore.ts:3916-3939` 直接解析两次模型输出，没有 `ConsistencyGuard`、重试上限或 `gm_llm_unavailable` 拒收路径 | 引入有上限的裁决/复查流程；失败不提交 episode，返回稳定错误码 |
+| 高 | 世界后果、时间流逝和触发器必须真正入账 | 当前 GM handler 没有调用世界状态更新、世界时钟推进或 trigger engine；`AdjudicatorOutput` 中的 `newEvents`/`environmentChanges` 只被带入 episode 构造前的内存对象 | 通过同一 mutation coordinator 写入相应领域事件，并让回放能重建结果 |
+| 中 | 集成测试要证明真实 MCP 边界 | 现有 `gmMode.test.ts:958-1138` 主要验证纯 Journey episode 提交和版本冲突；`1164-1245` 验证 GM settling 不被普通 tick 误结算，没有覆盖模型适配器、MCP 调用、失败回滚和状态回放 | 增加带测试模型适配器的 MCP→SQLite→重启回放测试，覆盖成功、非法 JSON、版本冲突和幂等重试 |
+
+### 本次复审后的实现顺序
+
+1. 先落地可版本化的 GM 状态快照和领域变更合同；
+2. 再把裁决、复查、边界校验、叙事和提交包进单一 mutation coordinator；
+3. 最后补真实 MCP/SQLite/重启验收，再把本稿状态改为“已实现”。
+
+在上述验收完成前，`journey_gm_act` 只能视为实验接口；普通 Journey 的发布验收和本稿 GM 设计验收不能互相替代。
 
 ---
 

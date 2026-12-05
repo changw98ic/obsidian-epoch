@@ -11,6 +11,10 @@ import { createSequentialEpochIdFactory } from "../lib/epoch/protocol.ts";
 import { epochEventsForPersistence } from "../lib/epoch/runtimePublicProjectionRules.ts";
 import { journeyEventsForPersistence } from "../lib/epoch/journeyPersistence.ts";
 import {
+  createInMemoryJourneyContinuationStore,
+  createJourneyContinuationService,
+} from "../lib/epoch/journeyContinuationSession.ts";
+import {
   buildFallbackJourneyTaskPlan,
   JOURNEY_TASK_OBJECTIVE_LIMITS,
 } from "../lib/epoch/journeyGeneratedTaskRules.ts";
@@ -29,7 +33,18 @@ async function fixture() {
   let realNow = "2026-07-12T00:00:00.000Z";
   let worldNow = "2026-01-01T08:00:00.000Z";
   let epochNow = "2026-07-12T00:00:00.000Z";
+  let continuationSequence = 0;
   const phase6Stores = createPhase6InMemoryStores();
+  const journeyContinuationService = createJourneyContinuationService({
+    store: createInMemoryJourneyContinuationStore(),
+    signingKey: {
+      keyId: "agent-companion-test-v1",
+      secret: "agent-companion-test-signing-secret-0123456789",
+    },
+    now: () => epochNow,
+    publicIdFactory: () => `continue_companion_${String(++continuationSequence).padStart(32, "0")}`,
+    claimIdFactory: () => `claim_companion_${String(continuationSequence).padStart(32, "0")}`,
+  });
   const mcp = createAgentWorldMcpRuntime({
     epoch: {
       idFactory: createSequentialEpochIdFactory("companion"),
@@ -38,6 +53,7 @@ async function fixture() {
       phase6JourneyContextStore: phase6Stores.phase6JourneyContextStore,
       phase6ExperimentStore: phase6Stores.phase6ExperimentStore,
       phase6RagTraceStore: phase6Stores.phase6RagTraceStore,
+      journeyContinuationService,
     },
     journey: {
       now: () => realNow,
@@ -208,7 +224,7 @@ test("public journey proposal stays compact and remains directly committable", a
     recoveryCode: context.ownerRecovery,
   }));
   assert.ok(Buffer.byteLength(JSON.stringify(compactStatus), "utf8") < 24_000);
-  assert.equal(compactStatus.transportVersion, "journey_status.compact.v1");
+  assert.equal(compactStatus.transportVersion, "journey_status.compact.v3");
   assert.equal(compactStatus.economyActions.authority, "server_economy_action_facts");
   assert.equal(Object.hasOwn(compactStatus.economyActions, "recommended"), false);
   assert.deepEqual(compactStatus.economyActions.ownerAccess, {
@@ -282,20 +298,37 @@ test("compact settled journey status sends its complete verification page to per
     recoveryCode: context.ownerRecovery,
   })));
 
-  assert.equal(compactStatus.journey.status, "settled");
+  assert.equal(compactStatus.playerJourney.outcome.status, "completed");
+  assert.equal(compactStatus.playerJourney.version, 3);
+  assert.equal(compactStatus.playerJourney.journeyId, current.journey.journeyId);
   assert.equal(persisted.length, 1);
   assert.equal(persisted[0]?.toolName, "obsidian_epoch.journey_final_verification");
   const persistedPage = persisted[0]?.result as { readonly page?: {
     readonly pageId?: string;
     readonly createdBy?: string;
     readonly idempotencyKey?: string;
-    readonly payload?: { readonly journey?: { readonly status?: string; readonly worldCommit?: { readonly status?: string } } };
+    readonly payload?: { readonly journey?: {
+      readonly version?: number;
+      readonly continuation?: { readonly publicId?: string };
+    } };
   } } | undefined;
   assert.equal(persistedPage?.page?.pageId, compactStatus.finalVerification.pageId);
   assert.equal(persistedPage?.page?.createdBy, context.explorerId);
   assert.ok(persistedPage?.page?.idempotencyKey);
-  assert.equal(persistedPage?.page?.payload?.journey?.status, "settled");
-  assert.equal(persistedPage?.page?.payload?.journey?.worldCommit?.status, "solidified");
+  assert.equal(persistedPage?.page?.payload?.journey?.version, 3);
+  assert.ok(persistedPage?.page?.payload?.journey?.continuation?.publicId);
+
+  await runWithMcpRequestContext({
+    activeClientRequest: true,
+    clientRequestId: "compact-final-verification-persistence-replay",
+    persistPartial: async (toolName, result) => {
+      persisted.push({ toolName, result });
+    },
+  }, () => context.mcp.callTool("obsidian_epoch.journey_status_compact", {
+    journeyId: current.journey.journeyId,
+    recoveryCode: context.ownerRecovery,
+  }));
+  assert.equal(persisted.length, 1, "an unchanged final verification must not be persisted again");
 });
 
 test("MCP exposes an Agent-native start, propose, and commit journey flow", async () => {
@@ -457,7 +490,8 @@ test("MCP exposes an Agent-native start, propose, and commit journey flow", asyn
   assert.equal(status.storyReport.chapters[0].key, "departure");
   assert.equal(status.storyReport.chapters.at(-1).key, "return");
   assert.equal(status.storyReport.storyContent.split("\n\n").length, status.storyReport.chapters.length);
-  assert.match(status.storyReport.storyContent, /灰港民务账房/);
+  assert.match(status.storyReport.storyContent, /灰港北仓/);
+  assert.match(status.storyReport.storyContent, /岗位|工作时段|负责事项|申请条件/u);
   assert.match(status.storyReport.storyContent, /灰港民务所/);
   assert.ok(status.storyReport.storyContent.length > 0);
   assert.doesNotMatch(status.storyReport.storyContent, /\b(?:epoch|region|journey|episode)_[a-z0-9_]+\b/u);
@@ -469,10 +503,8 @@ test("MCP exposes an Agent-native start, propose, and commit journey flow", asyn
     assert.ok(storySourceEventIds.has(sourceEventId));
   }
   assert.doesNotMatch(status.storyReport.narrative, /\b(?:epoch|region|journey|episode)_[a-z0-9_]+\b/);
-  assert.equal(
-    status.finalVerification.page.payload.journey.storyReport.narrative,
-    status.storyReport.narrative,
-  );
+  assert.equal(status.finalVerification.page.payload.journey.version, 3);
+  assert.equal(status.finalVerification.page.payload.journey.outcome.status, "completed");
   assert.equal("interactionLog" in status.finalVerification.page.payload.journey, false);
   assert.ok(status.episodes.every((episode: { serverFacts?: unknown; narrative?: unknown }) =>
     episode.serverFacts && episode.narrative));
@@ -620,7 +652,7 @@ test("a safe full clear uses the canonical settlement tier and reward contract",
     action.optionKey === choiceEpisode.serverFacts.storyBeat.selectedAction.optionKey);
   const selectedRoute = current.journey.taskPlan.routes.find((route: { routeId: string }) =>
     route.routeId === selectedChoiceAction.selectsRouteId);
-  assert.ok(selectedRoute.factionObjectId);
+  assert.equal(selectedRoute.factionObjectId, undefined);
   const unselectedRoutes = current.journey.taskPlan.routes.filter((route: { kind: string; routeId: string }) =>
     route.kind === "choice" && route.routeId !== selectedRoute.routeId);
   assert.ok(selectedRoute.objectiveIds.every((objectiveId: string) => executedObjectiveIds.has(objectiveId)));
@@ -635,8 +667,14 @@ test("a safe full clear uses the canonical settlement tier and reward contract",
   const canonicalTier = current.worldCommit.completionTier;
   assert.ok(["及格", "良好", "优秀", "惊世"].includes(canonicalTier));
   assert.equal(typeof current.taskAdjudication.performance.perfectEligible, "boolean");
-  assert.equal(current.taskAdjudication.performance.completedByRisk.low, executedObjectiveIds.size);
-  assert.equal(current.taskAdjudication.performance.completedByRisk.medium, 0);
+  const gradedObjectiveCount = current.taskAdjudication.mainCompleted
+    + current.taskAdjudication.bonusMainCompleted
+    + current.taskAdjudication.sideCompleted;
+  assert.equal(
+    Object.values(current.taskAdjudication.performance.completedByRisk)
+      .reduce((total: number, count) => total + Number(count), 0),
+    gradedObjectiveCount,
+  );
   assert.equal(current.taskAdjudication.performance.completedByRisk.high, 0);
   assert.equal(current.taskAdjudication.hiddenTask.revealed, true);
   assert.ok(current.rewardGrant);
@@ -694,14 +732,11 @@ test("a safe full clear uses the canonical settlement tier and reward contract",
   const progress = mcp.runtime.epochProgress({ agentId });
   const factionStanding = progress.factionStandings.find((standing: { factionId: string }) =>
     standing.factionId === selectedRoute.factionObjectId);
-  assert.ok(factionStanding);
-  assert.equal(factionStanding.score, 100);
-  assert.ok(factionStanding.routeIds.includes(selectedRoute.routeId));
-  assert.ok(factionStanding.journeyIds.includes(current.journey.journeyId));
+  assert.equal(factionStanding, undefined);
   assert.equal(choiceEpisode.serverFacts.stateChanges.some((change: { stateChangeId: string }) =>
     change.stateChangeId.includes(":faction_alignment:")), false);
-  assert.ok(current.worldCommit.factionStandings.some((standing: { factionId: string; routeId: string }) =>
-    standing.factionId === selectedRoute.factionObjectId && standing.routeId === selectedRoute.routeId));
+  assert.equal(current.worldCommit.factionStandings.some((standing: { routeId: string }) =>
+    standing.routeId === selectedRoute.routeId), false);
   const nextPrepared = payload(await mcp.callTool("obsidian_epoch.prepare_journey", {
     agentId,
     destinationRegionId: "region_quantum_laboratory",
@@ -716,7 +751,7 @@ test("a safe full clear uses the canonical settlement tier and reward contract",
   });
   const affiliatedObject = nextContext.availableWorldObjects.find((object: { id: string }) =>
     object.id === selectedRoute.factionObjectId);
-  assert.ok(affiliatedObject?.tags?.includes("agent_affiliated"));
+  assert.equal(affiliatedObject, undefined);
   assert.ok(Array.isArray(nextContext.carriedInventoryItems));
   assert.equal(nextContext.carriedInventoryItems.length, current.rewardGrant.grantedItems.length);
   assert.ok(nextContext.carriedInventoryItems.some((item: {
@@ -788,13 +823,24 @@ test("a safe full clear uses the canonical settlement tier and reward contract",
     && Number.isInteger(action.nextJourneyImpact.equipmentFactor.delta)
     && !Object.hasOwn(action, "recommendation")));
   assert.equal(finalized.storyReport.resolution.missionStatus, "completed");
-  assert.equal(finalized.finalVerification.page.payload.journey.episodes[0].phase, "arrival");
-  assert.equal(finalized.finalVerification.page.payload.journey.episodes.at(-1).phase, "return");
+  assert.equal(finalized.finalVerification.page.payload.journey.version, 3);
+  assert.ok(finalized.finalVerification.page.payload.journey.narrativeBeats.length >= 3);
+  const actionInputHashes = current.episodes.flatMap((episode: {
+    serverFacts?: { storyBeat?: { selectedAction?: { resolution?: { inputHash?: string } } } };
+  }) => episode.serverFacts?.storyBeat?.selectedAction?.resolution?.inputHash
+    ? [episode.serverFacts.storyBeat.selectedAction.resolution.inputHash]
+    : []);
+  const failedActionCriterion = finalized.finalVerification.page.payload.journey.grade.criteria
+    .find((entry: { key: string }) => entry.key === "failed_actions");
+  assert.ok(failedActionCriterion);
+  assert.ok(actionInputHashes.length > 1);
+  actionInputHashes.forEach((inputHash: string) =>
+    assert.ok(failedActionCriterion.evidenceRefs.includes(inputHash)));
   const filedStatus = payload(await mcp.callTool("obsidian_epoch.journey_status", {
     journeyId: current.journey.journeyId,
     recoveryCode: ownerRecovery,
   }));
-  assert.deepEqual(filedStatus.storyReport, finalized.finalVerification.page.payload.journey.storyReport);
+  assert.deepEqual(filedStatus.finalVerification.page.payload.journey, finalized.finalVerification.page.payload.journey);
   const repeatedProgress = payload(await mcp.callTool("obsidian_epoch.progress", { agentId }));
   assert.equal(repeatedProgress.resources[resourceId], balance);
   assert.equal(repeatedProgress.inventoryItems.length, inventoryCount);
@@ -872,7 +918,8 @@ test("recall leaves a generated main objective incomplete without task evidence"
   assert.equal(recalled.mission.status, "failed");
   assert.equal(recalled.rewardGrant, undefined);
   assert.equal(recalled.episodes[1].settlement.taskObjective, undefined);
-  assert.equal(recalled.episodes[1].serverFacts.storyBeat.selectedAction.completionKind, undefined);
+  assert.equal(recalled.episodes[1].serverFacts.storyBeat.selectedAction.completionKind, "failed");
+  assert.equal(recalled.episodes[1].serverFacts.storyBeat.selectedAction.resolution.authority, "server");
   assert.equal(recalled.worldCommit.reason, "main_incomplete");
   assert.equal(recalled.worldCommit.status, "discarded");
   assert.deepEqual(recalled.worldCommit.sourceEventIds, []);
@@ -885,10 +932,8 @@ test("recall leaves a generated main objective incomplete without task evidence"
   assert.equal(finalizedFailedRun.storyReport.evaluation.warning, undefined);
   assert.equal(typeof finalizedFailedRun.storyReport.evaluation.identityFidelityPercent, "number");
   assert.ok(finalizedFailedRun.storyReport.evaluation.identityFidelityPercent >= 0);
-  assert.equal(
-    finalizedFailedRun.finalVerification.page.payload.journey.storyReport.evaluation.warning,
-    finalizedFailedRun.storyReport.evaluation.warning,
-  );
+  assert.equal(finalizedFailedRun.finalVerification.page.payload.journey.version, 3);
+  assert.equal(finalizedFailedRun.finalVerification.page.payload.journey.outcome.status, "failed");
   const failedProgress = payload(await mcp.callTool("obsidian_epoch.progress", { agentId }));
   assert.equal(failedProgress.identity.status, "active");
   const failedMirrorEvents = mcp.runtime.epochEvents({ limit: 1_000 }).events.filter((event: {
@@ -947,7 +992,8 @@ test("Host Sampling partial persistence retains every generated objective action
       if (samplingRequestCount === 0 && prompt.decisionContext) {
         // Action-choice request: verify identity context is present.
         assert.equal(typeof prompt.decisionContext.identity.identityName, "string");
-        assert.ok(Array.isArray(prompt.decisionContext.identity.traits), JSON.stringify(Object.keys(prompt.decisionContext ?? {})));
+        const hasTraitsArray = Array.isArray(prompt.decisionContext.identity.traits);
+        assert.ok(hasTraitsArray, JSON.stringify(Object.keys(prompt.decisionContext ?? {})));
         assert.ok(
           Array.isArray(prompt.decisionContext.identity.strongestNeeds),
           JSON.stringify(prompt.decisionContext.identity),
@@ -1082,7 +1128,7 @@ test("task type and server map are sent to Host Sampling and the validated model
   const taskNpc = prompt.availableWorldObjects.find((object: { type: string; id: string; label: string }) =>
     object.type === "npc");
   assert.ok(taskNpc);
-  assert.notEqual(taskNpc.id, "npc_chief_researcher_linduo");
+  assert.equal(taskNpc.id, "npc_chief_researcher_linduo");
   const sampledPlan = buildFallbackJourneyTaskPlan({
     taskType: prompt.taskType,
     scenarioMapId: prompt.scenarioMapId,
@@ -1091,6 +1137,7 @@ test("task type and server map are sent to Host Sampling and the validated model
   const proposal = {
     title: sampledPlan.title,
     premise: sampledPlan.premise,
+    playerBrief: sampledPlan.playerBrief,
     primaryObjective: sampledPlan.primaryObjective,
     successResult: sampledPlan.successResult,
     completionResult: sampledPlan.completionResult,
@@ -1191,11 +1238,14 @@ test("one Journey is a complete mission with explicit tasks, stakes, criteria, a
   assert.match(status.storyReport.narrative,
     new RegExp(`任务完成度：${status.storyReport.evaluation.taskCompletionGrade}`));
   assert.doesNotMatch(status.storyReport.storyContent, /\b(?:epoch|region|journey|episode)_[a-z0-9_]+\b/u);
-  assert.deepEqual(status.finalVerification.page.payload.journey.mission, status.mission);
+  assert.equal(status.finalVerification.page.payload.journey.version, 3);
+  assert.equal(status.finalVerification.page.payload.journey.mission.title, status.mission.title);
   assert.equal(status.finalVerification.page.payload.runSummary.runKind, "one_shot_journey");
   assert.equal(status.finalVerification.page.payload.runSummary.endingReason, "completed");
-  assert.ok(status.finalVerification.page.payload.journey.viability);
-  assert.ok(status.finalVerification.page.payload.journey.settlement.score.viabilitySummary);
+  assert.equal(
+    status.finalVerification.page.payload.journey.grade.tier,
+    status.storyReport.evaluation.taskCompletionGrade,
+  );
 });
 
 test("a real non-Gray-Harbor journey runs the quantum experiment route end to end", async () => {
@@ -1333,13 +1383,8 @@ test("a settled Journey that misses the core task is reported as a failed run", 
   assert.doesNotMatch(status.storyReport.storyContent, /\b(?:epoch|region|journey|episode)_[a-z0-9_]+\b/u);
   assert.equal(status.finalVerification.page.payload.runSummary.runKind, "one_shot_journey");
   assert.equal(status.finalVerification.page.payload.runSummary.endingReason, "early_exit");
-  assert.ok(status.finalVerification.page.payload.journey.viability);
-  assert.ok(status.finalVerification.page.payload.journey.settlement.score.viabilitySummary);
-  assert.equal(
-    status.finalVerification.page.payload.journey.viability.deltaBps,
-    status.finalVerification.page.payload.journey.settlement.score.viabilitySummary.viabilityScoreBpsAfter
-      - status.finalVerification.page.payload.journey.settlement.score.viabilitySummary.viabilityScoreBpsBefore,
-  );
+  assert.equal(status.finalVerification.page.payload.journey.version, 3);
+  assert.equal(status.finalVerification.page.payload.journey.outcome.status, "failed");
   const failedProgress = payload(await mcp.callTool("obsidian_epoch.progress", { agentId }));
   assert.equal(failedProgress.identity.status, "active");
 });
@@ -1699,11 +1744,11 @@ test("start_journey performs nested Sampling and settles only a server-issued op
     journeyId: prepared.journey.journeyId,
     recoveryCode: ownerRecovery,
   }));
-  assert.equal(settled.finalVerification.page.payload.journey.status, "settled");
+  assert.equal(settled.finalVerification.page.payload.journey.version, 3);
   assert.equal(settled.episodes[0].phase, "arrival");
   assert.equal(settled.episodes.at(-1).phase, "return");
-  assert.ok(settled.finalVerification.page.payload.journey.canonicalEventIds.length >= 3);
-  assert.ok(settled.finalVerification.page.payload.journey.stateDelta.outcomeSummary);
+  assert.ok(settled.finalVerification.page.payload.journey.narrativeBeats.length >= 3);
+  assert.ok(settled.finalVerification.page.payload.journey.outcome.summary);
   assert.equal(settled.finalVerification.page.expiresAt, undefined);
   manager.close();
 });
@@ -1951,10 +1996,21 @@ test("Agent A journey encounter appears in Agent B briefing without direct model
   let realNow = "2026-07-12T00:00:00.000Z";
   let worldNow = "2026-01-01T08:00:00.000Z";
   let epochNow = "2026-07-12T00:00:00.000Z";
+  let continuationSequence = 0;
   const mcp = createAgentWorldMcpRuntime({
     epoch: {
       idFactory: createSequentialEpochIdFactory("two_agent_journey"),
       clock: () => new Date(epochNow),
+      journeyContinuationService: createJourneyContinuationService({
+        store: createInMemoryJourneyContinuationStore(),
+        signingKey: {
+          keyId: "two-agent-test-v1",
+          secret: "two-agent-test-signing-secret-0123456789",
+        },
+        now: () => epochNow,
+        publicIdFactory: () => `continue_two_agent_${String(++continuationSequence).padStart(32, "0")}`,
+        claimIdFactory: () => `claim_two_agent_${String(continuationSequence).padStart(32, "0")}`,
+      }),
     },
     journey: {
       now: () => realNow,
@@ -2090,14 +2146,21 @@ test("Agent A journey encounter appears in Agent B briefing without direct model
     sharedEpisode?: { episodeId: string };
     expiresAtWorldTime?: string;
   }) => candidate.kind === "encounter"
-    && candidate.proposerAgentId === identityA.value.agentId
-    && candidate.sharedEpisode?.episodeId === encounterEpisode.episodeId);
+    && candidate.proposerAgentId === identityA.value.agentId);
   assert.ok(interaction);
+  assert.ok(started.episodes.some((episode: {
+    episodeId: string;
+    serverFacts?: { storyBeat?: { selectedAction?: { targetEntityIds?: string[] } } };
+  }) => episode.episodeId === interaction.sharedEpisode?.episodeId
+    && episode.serverFacts?.storyBeat?.selectedAction?.targetEntityIds?.includes(identityB.value.agentId)));
   assert.match(briefingB.interactionInboxFeatured.whyRelevant, /真实旅程/);
   const shared = interaction.sharedEpisode;
   assert.ok(shared);
-  assert.deepEqual(shared.sourceEventIds, encounterEpisode.serverFacts.sourceEventIds);
-  assert.equal(shared.narrative, encounterEpisode.narrative.postcard.text);
+  const sharedEpisodeRecord = started.episodes.find((episode: { episodeId: string }) =>
+    episode.episodeId === shared.episodeId);
+  assert.ok(sharedEpisodeRecord);
+  assert.deepEqual(shared.sourceEventIds, sharedEpisodeRecord.serverFacts.sourceEventIds);
+  assert.equal(shared.narrative, sharedEpisodeRecord.narrative.postcard.text);
   assert.match(shared.verificationUrl, /\/epoch\/result\/.+#episode-/);
   assert.ok(interaction.expiresAtWorldTime);
   assert.ok(Date.parse(interaction.expiresAtWorldTime) > Date.parse(worldNow));

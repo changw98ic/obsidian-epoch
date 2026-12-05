@@ -16,7 +16,10 @@ import {
 } from "../lib/epoch/journeyGeneratedTaskRules.ts";
 import { journeyTaskRouteForRegion } from "../lib/epoch/journeyTaskCatalog.ts";
 
-import { journeyScopedNpcObjects } from "../lib/epoch/journeyWorldCatalog.ts";
+import {
+  journeyScopedNpcObjects,
+  journeyWorldCatalogForRegion,
+} from "../lib/epoch/journeyWorldCatalog.ts";
 import {
   JOURNEY_ACTION_RESOLUTION_RULE_VERSION,
   type JourneyActionResolution,
@@ -312,6 +315,7 @@ test("semantic validator rejects model completion, reward, hidden and map-forger
   const proposal = {
     title: plan.title,
     premise: plan.premise,
+    playerBrief: plan.playerBrief,
     primaryObjective: plan.primaryObjective,
     successResult: plan.successResult,
     completionResult: plan.completionResult,
@@ -347,6 +351,59 @@ test("semantic validator rejects model completion, reward, hidden and map-forger
       : objective),
   };
   assert.throws(() => validate(outOfMap), /journey_task_world_object_not_grounded/u);
+});
+
+test("player-facing task quality rejects missing stakes, internal wording, long titles, and fake route tradeoffs", () => {
+  const { plan, availableWorldObjects } = fixture();
+  const proposal = {
+    title: plan.title,
+    premise: plan.premise,
+    playerBrief: plan.playerBrief,
+    primaryObjective: plan.primaryObjective,
+    successResult: plan.successResult,
+    completionResult: plan.completionResult,
+    objectives: plan.objectives,
+    routes: plan.routes,
+  };
+  const validate = (candidate: unknown) => validateJourneyTaskProposal({
+    proposal: candidate,
+    taskType: plan.taskType,
+    scenarioMapId: plan.scenarioMapId,
+    availableWorldObjects,
+    source: "model_sampling",
+  });
+
+  const { playerBrief: _missingPlayerBrief, ...missingPlayerBrief } = proposal;
+  assert.throws(() => validate(missingPlayerBrief), /journey_task_player_brief_invalid/u);
+  assert.throws(() => validate({
+    ...proposal,
+    title: "这是一个超过二十四个字符限制的玩家任务标题用于验证质量门槛",
+  }), /journey_task_title_too_long/u);
+  assert.throws(() => validate({
+    ...proposal,
+    playerBrief: { ...proposal.playerBrief, incident: "请把对象状态写入服务器签名记录。" },
+  }), /journey_task_player_text_forbidden/u);
+
+  const choice = proposal.objectives.find((objective) => objective.kind === "choice");
+  assert.ok(choice);
+  assert.equal(choice.actions.length, 2);
+  const fakeTradeoff = {
+    ...proposal,
+    objectives: proposal.objectives.map((objective) => objective.objectiveId === choice.objectiveId
+      ? {
+          ...objective,
+          actions: objective.actions.map((action, index, actions) => index === 0
+            ? {
+                ...action,
+                risk: actions[1]!.risk,
+                allowedEffectKinds: actions[1]!.allowedEffectKinds,
+                targetObjectIds: actions[1]!.targetObjectIds,
+              }
+            : action),
+        }
+      : objective),
+  };
+  assert.throws(() => validate(fakeTradeoff), /journey_task_choice_tradeoff_invalid/u);
 });
 
 test("server evidence produces performance separately from canonical settlement rewards", () => {
@@ -393,6 +450,11 @@ test("server evidence produces performance separately from canonical settlement 
   assert.ok((good.performance?.sideCompletionBps ?? 0) > 0);
   assert.equal(journeyRewardBundleForPlan(plan, "良好").items.length, 1);
   assert.equal(journeyRewardBundleForPlan(plan, "良好").items[0]?.rarity, "common");
+  assert.equal(
+    journeyRewardBundleForPlan(plan, "良好").items[0]?.itemKey,
+    journeyRewardBundleForPlan(plan, "惊世").items[0]?.itemKey,
+    "reward item identity must remain stable while tier only changes rarity",
+  );
 
   const hidden = deriveJourneyHiddenTask(plan, hiddenTaskSeal);
   const activeObjectives = plan.objectives.filter((objective) => {
@@ -459,7 +521,7 @@ test("adjudication fails closed unless evidence carries the matching server sett
   }).mainCompleted, 0);
 });
 
-test("journey cast changes with the journey and fallback objectives use the supplied dynamic NPCs", () => {
+test("catalog tasks keep their named participants instead of replacing them with random journey NPCs", () => {
   const firstCast = journeyScopedNpcObjects({
     journeyId: "journey_cast_alpha",
     regionId,
@@ -490,11 +552,47 @@ test("journey cast changes with the journey and fallback objectives use the supp
     availableWorldObjects: [region, ...taskRoute.worldObjects, ...firstCast],
   });
   const referencedIds = new Set(plan.objectives.flatMap((objective) => objective.worldObjectIds));
-  assert.ok(firstCast.some((npc) => referencedIds.has(npc.id)));
-  assert.ok(firstCast.filter((npc) => referencedIds.has(npc.id)).length >= 2);
-  assert.ok(new Set(plan.objectives.flatMap((objective) =>
-    objective.worldObjectIds.filter((objectId) => firstCast.some((npc) => npc.id === objectId)))).size >= 2);
-  assert.doesNotMatch(JSON.stringify(plan), /林铎/u);
+  assert.ok(referencedIds.has("npc_chief_researcher_linduo"));
+  assert.ok(firstCast.every((npc) => !referencedIds.has(npc.id)));
+  assert.match(JSON.stringify(plan), /林铎/u);
+  assert.ok(firstCast.every((npc) => !JSON.stringify(plan).includes(npc.label)));
+});
+
+test("gray harbor investigation actions say what is investigated and found", () => {
+  const grayHarborRegionId = "region_gray_harbor";
+  const taskType = "调查灰港仓库失踪物资";
+  const region = {
+    id: grayHarborRegionId,
+    type: "region",
+    label: "灰港",
+    regionId: grayHarborRegionId,
+    sourceFactIds: [`world:region:${grayHarborRegionId}`],
+  };
+  const cast = journeyScopedNpcObjects({
+    journeyId: "journey_gray_harbor_investigation",
+    regionId: grayHarborRegionId,
+    taskType,
+  });
+  const { plan } = buildFallbackJourneyTaskPlan({
+    taskType,
+    scenarioMapId: grayHarborRegionId,
+    availableWorldObjects: [
+      region,
+      ...journeyWorldCatalogForRegion(grayHarborRegionId),
+      ...cast,
+    ],
+  });
+  const actionText = plan.objectives
+    .flatMap((objective) => objective.actions)
+    .map((action) => `${action.label} ${action.intent} ${action.outcomeSummary}`)
+    .join("\n");
+
+  assert.match(actionText, /药品运送清单/u);
+  assert.match(actionText, /封签|北侧货道|盐票账册/u);
+  assert.doesNotMatch(
+    actionText,
+    /保余地的路线|抢时间的路线|后续行动转入对应路线|现场的麻烦|最危险的环节|刚露出的新线索|推向了更有利的位置|快路线|稳妥路线|接下来怎么办|还剩下什么隐患|关键线索/u,
+  );
 });
 
 test("hidden requirement stays sealed until terminal adjudication", () => {

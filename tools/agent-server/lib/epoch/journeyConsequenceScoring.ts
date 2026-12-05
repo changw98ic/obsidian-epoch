@@ -17,10 +17,10 @@
  *   {@link SettlementContext.selfLossContributions} and
  *   {@link SettlementContext.mirrorLedgerEntries}. The audit-only
  *   `strategyConsistencySnapshot` field is structurally ignored.
- * - **Physical verdict floor.** `mainLineSucceeded === false` does NOT zero
- *   the result component here — the breakdown stays auditable. The
- *   {@link HiddenClamp} recorded on the score exposes the cap; the actual
- *   tier clamp is applied in `deriveSettlementDecision` (PR4).
+ * - **Physical verdict audit.** `mainLineSucceeded === false` does NOT zero
+ *   the result component here — the breakdown stays auditable. The legacy
+ *   hidden-objective marker is display/audit metadata only; the canonical
+ *   grade is produced once by `deriveJourneyGrade`.
  *
  * Self-loss de-duplication ({@link selfLossDedupRules}) is the caller's
  * responsibility: {@link SettlementContext.selfLossContributions} MUST arrive
@@ -452,8 +452,8 @@ function canonicalJson(value: unknown): string {
 /**
  * Compute the canonical replay digest for one {@link SettlementContext}. The
  * digest covers only the deterministic canonical subset (objective IDs,
- * completion flags, result-component inputs, self-loss contributions, mirror
- * ledger entries, canonical action event IDs). It excludes the audit-only
+ * completion flags, grade evidence, result-component inputs, self-loss
+ * contributions, mirror ledger entries, canonical action event IDs). It excludes the audit-only
  * strategy snapshot and the optional roleplay / viability projections —
  * those are AFTER-settlement artifacts that do not affect the score.
  */
@@ -467,6 +467,27 @@ export function computeSettlementContextReplayDigest(
     hiddenObjectiveIds: [...ctx.hiddenObjectiveIds].sort(),
     mainLineSucceeded: ctx.mainLineSucceeded,
     hiddenComplete: ctx.hiddenComplete,
+    gradeEvidence: {
+      executionQualityBps: ctx.gradeEvidence.executionQualityBps,
+      objectives: [...ctx.gradeEvidence.objectives]
+        .map((objective) => ({
+          ...objective,
+          evidenceRefs: [...objective.evidenceRefs].sort(),
+        }))
+        .sort((a, b) => `${a.kind}:${a.objectiveId}`.localeCompare(`${b.kind}:${b.objectiveId}`)),
+      actions: [...ctx.gradeEvidence.actions]
+        .map((action) => ({
+          ...action,
+          evidenceRefs: [...action.evidenceRefs].sort(),
+        }))
+        .sort((a, b) => a.actionId.localeCompare(b.actionId)),
+      majorWorldImpact: ctx.gradeEvidence.majorWorldImpact
+        ? {
+            achieved: ctx.gradeEvidence.majorWorldImpact.achieved,
+            evidenceRefs: [...ctx.gradeEvidence.majorWorldImpact.evidenceRefs].sort(),
+          }
+        : undefined,
+    },
     canonicalActionEventIds: [...ctx.canonicalActionEventIds].sort(),
     resultComponentInputs: ctx.resultComponentInputs,
     selfLossContributions: [...ctx.selfLossContributions].sort((a, b) => {

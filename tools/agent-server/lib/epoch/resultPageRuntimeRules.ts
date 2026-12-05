@@ -206,7 +206,7 @@ export function resultPageActiveRecord(input: {
     throw new Error("result_page_identity_required");
   }
   const shareVersion = 1;
-  const expiresAt = input.payload.journey?.status === "settled"
+  const expiresAt = input.payload.journey?.outcome.status === "completed"
     ? undefined
     : resultPageExpiresAt(input.createdAt);
   return {

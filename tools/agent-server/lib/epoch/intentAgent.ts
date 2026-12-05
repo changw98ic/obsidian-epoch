@@ -339,7 +339,7 @@ function scoreOption(intent: StructuredActionIntent, option: IntentActionOptionC
   score += candidateSegments.filter((segment) => text.toLocaleLowerCase("en-US").includes(segment.toLocaleLowerCase("en-US"))).length * 2;
   if (intent.riskTolerance !== "unspecified" && option.risk === intent.riskTolerance) score += 3;
   if (intent.verb === "return" && /return|back|leave|返|离开|撤/iu.test(candidateText)) score += 6;
-  if (intent.verb === "observe" && /observe|review|record|观察|复核|记录/iu.test(candidateText)) score += 6;
+  if (intent.verb === "observe" && /observe|review|record|观察|查看|看清|了解|审视|旁观|复核|记录/iu.test(candidateText)) score += 6;
   if (intent.verb === "assist" && /assist|help|协助|帮助/iu.test(candidateText)) score += 6;
   if (intent.verb === "investigate" && /investigate|research|调查|研究|核验/iu.test(candidateText)) score += 6;
   if (intent.verb === "engage" && /engage|contact|negotiate|fight|接触|交涉|谈判|对抗/iu.test(candidateText)) score += 6;

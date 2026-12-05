@@ -1,5 +1,10 @@
 # Source Control and Asset Boundary
 
+> Boundary: this document defines repository, build and asset-source rules. It
+> does not make the current Journey flow a permanent product contract. The same
+> source and asset safeguards must be rechecked after the three-core migration,
+> without retaining the old flow as a compatibility path.
+
 ## Versioned source of truth
 
 The Git source set must contain the Obsidian Markdown corpus, TypeScript and

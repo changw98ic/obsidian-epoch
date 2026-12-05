@@ -24,6 +24,7 @@ import {
   collateralMagnitudeFactor,
 } from "../lib/epoch/journeyConsequenceScoring.ts";
 import { DOUBT_PENALTY_BPS } from "../lib/epoch/journeyViabilityRules.ts";
+import { makeCompleteJourneyGradeEvidence } from "./support/journeyGradeTestFixture.ts";
 
 /**
  * PR4 journeyConsequenceScoring tests.
@@ -50,6 +51,13 @@ function makeBaseCtx(overrides: Partial<SettlementContext> = {}): SettlementCont
     hiddenObjectiveIds: ["hidden_001"],
     mainLineSucceeded: true,
     hiddenComplete: true,
+    gradeEvidence: makeCompleteJourneyGradeEvidence({
+      mainObjectiveIds: ["main_001", "main_002"],
+      sideObjectiveIds: ["side_001"],
+      actionIds: ["evt_action_001", "evt_action_002"],
+      mainCompleted: overrides.mainLineSucceeded ?? true,
+      executionQualityBps: overrides.resultComponentInputs?.executionQualityBps ?? 10_000,
+    }),
     actionResolutions: [
       { actionEventId: "evt_action_001", resultKind: "combat", succeeded: true },
       { actionEventId: "evt_action_002", resultKind: "negotiation", succeeded: true },
@@ -733,6 +741,22 @@ test("computeSettlementContextReplayDigest changes when result-component inputs 
       sideCompletionBps: 10_000,
       executionQualityBps: 10_000,
       penaltyBps: 0,
+    },
+  });
+  assert.notEqual(
+    computeSettlementContextReplayDigest(ctx1),
+    computeSettlementContextReplayDigest(ctx2),
+  );
+});
+
+test("computeSettlementContextReplayDigest changes when grade evidence changes", () => {
+  const ctx1 = makeBaseCtx();
+  const ctx2 = makeBaseCtx({
+    gradeEvidence: {
+      ...makeBaseCtx().gradeEvidence,
+      actions: makeBaseCtx().gradeEvidence.actions.map((action, index) => index === 0
+        ? { ...action, risk: "low" as const }
+        : action),
     },
   });
   assert.notEqual(

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { journeyEventsForPersistence } from "../lib/epoch/journeyPersistence.ts";
+import { epochEventsForPersistence } from "../lib/epoch/runtimePublicProjectionRules.ts";
+import { runWithMcpRequestContext } from "../lib/mcpRequestContext.ts";
 import { createAgentWorldMcpRuntime } from "../lib/mcpTools.ts";
 import type { ModelAdapter } from "../lib/modelAdapter.ts";
 import { createSequentialEpochIdFactory } from "../lib/epoch/protocol.ts";
@@ -107,7 +110,11 @@ test("natural-language Journey commit records an episode and returns the next ve
     idempotencyKey: "journey-intent-propose-1",
   }));
 
-  const committed = payload<JourneyCommitPayload>(await mcp.callTool("obsidian_epoch.commit_journey_intent", {
+  const committedResult = await runWithMcpRequestContext({
+    activeClientRequest: true,
+    clientRequestId: "journey-intent-persistence-metadata",
+    persistPartial: async () => {},
+  }, () => mcp.callTool("obsidian_epoch.commit_journey_intent", {
     journeyId: started.journey.journeyId,
     sceneId: proposed.proposal.sceneContract.sceneId,
     episodeId: proposed.proposal.episode.episodeId,
@@ -116,8 +123,11 @@ test("natural-language Journey commit records an episode and returns the next ve
     recoveryCode: ownerRecovery,
     idempotencyKey: "journey-intent-commit-1",
   }));
+  const committed = payload<JourneyCommitPayload>(committedResult);
 
   assert.equal(committed.value.match.status, "matched");
+  assert.ok(journeyEventsForPersistence(committedResult).length > 0);
+  assert.ok(epochEventsForPersistence(committedResult).length > 0);
   assert.ok(committed.journey.version > proposed.proposal.expectedVersion);
   assert.equal(committed.episode.episodeId, proposed.proposal.episode.episodeId);
   assert.equal(committed.episodes.some((episode: { episodeId: string }) =>

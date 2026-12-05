@@ -19,6 +19,7 @@ function fixtureProposal(): { proposal: MutableProposal; availableWorldObjects: 
   const proposal = {
     title: plan.title,
     premise: plan.premise,
+    playerBrief: plan.playerBrief,
     primaryObjective: plan.primaryObjective,
     successResult: plan.successResult,
     completionResult: plan.completionResult,

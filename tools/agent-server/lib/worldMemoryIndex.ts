@@ -585,6 +585,79 @@ function canonicalStoryChunks(report: JsonRecord): WorldMemoryChunkDraft[] {
   return deduplicated.map((draft, index) => ({ ...draft, index }));
 }
 
+function canonicalPlayerJourneyChunks(journey: JsonRecord, sourceEventIds: readonly string[]): WorldMemoryChunkDraft[] {
+  const mission = recordValue(journey.mission);
+  const outcome = recordValue(journey.outcome);
+  const grade = recordValue(journey.grade);
+  const settlement = recordValue(journey.settlement);
+  const beats = Array.isArray(journey.narrativeBeats) ? journey.narrativeBeats.map(recordValue) : [];
+  const criteria = Array.isArray(grade.criteria) ? grade.criteria.map(recordValue) : [];
+  const settlementLines = [
+    ...(Array.isArray(settlement.resourceChanges) ? settlement.resourceChanges.map(recordValue) : []),
+    ...(Array.isArray(settlement.itemChanges) ? settlement.itemChanges.map(recordValue) : []),
+    ...(Array.isArray(settlement.progressionChanges) ? settlement.progressionChanges.map(recordValue) : []),
+    ...(Array.isArray(settlement.worldChanges) ? settlement.worldChanges.map(recordValue) : []),
+  ];
+  const drafts = [
+    {
+      title: optionalString(mission.title) || "旅程结算",
+      content: [
+        optionalString(mission.hook),
+        optionalString(mission.objective),
+        optionalString(mission.urgency),
+        optionalString(mission.stakes),
+      ].filter((entry): entry is string => Boolean(entry)).join("\n"),
+    },
+    ...beats.map((entry) => ({
+      title: optionalString(entry.title) || "旅程摘要",
+      content: [
+        optionalString(entry.playerAction),
+        optionalString(entry.observedConsequence),
+        optionalString(entry.whyItMatters),
+      ].filter(Boolean).join("\n"),
+    })),
+    {
+      title: "评级依据",
+      content: [
+        optionalString(grade.tier),
+        typeof grade.scoreBps === "number" ? `${(grade.scoreBps / 100).toFixed(2)}%` : undefined,
+        optionalString(grade.summary),
+        ...criteria.map((criterion) => [
+          optionalString(criterion.label),
+          optionalString(criterion.achieved),
+          optionalString(criterion.requirement),
+        ].filter(Boolean).join("：")),
+      ].filter(Boolean).join("\n"),
+    },
+    {
+      title: "完整结算",
+      content: [
+        ...settlementLines.map((line) => {
+          const label = optionalString(line.label) || "变化";
+          const before = typeof line.before === "number" ? line.before : undefined;
+          const delta = typeof line.delta === "number" ? line.delta : undefined;
+          const after = typeof line.after === "number" ? line.after : undefined;
+          const amount = before !== undefined && delta !== undefined && after !== undefined
+            ? `${before} → ${after}（${delta > 0 ? "+" : ""}${delta}）`
+            : "";
+          return `${label} ${amount} ${optionalString(line.reason) || ""}`.trim();
+        }),
+        optionalString(settlement.noChangeSummary),
+      ].filter(Boolean).join("\n"),
+    },
+    {
+      title: "本局结论",
+      content: optionalString(outcome.summary) || "",
+    },
+  ].filter((draft) => draft.title.trim() && draft.content.trim());
+  const deduplicated = [...new Map(drafts.map((draft) => [`${draft.title}\n${draft.content}`, draft] as const)).values()];
+  return deduplicated.map((draft, index) => ({
+    ...draft,
+    index,
+    content: `${draft.content}\n来源事件：${sourceEventIds.join("、") || "本页服务器结算"}`,
+  }));
+}
+
 export function indexCanonicalResultPageForWorldMemory(db: DatabaseSync, pageValue: unknown) {
   const page = recordValue(pageValue);
   const pageId = optionalString(page.pageId);
@@ -593,18 +666,27 @@ export function indexCanonicalResultPageForWorldMemory(db: DatabaseSync, pageVal
   const pageHash = sha256(stableJson(page));
   const payload = recordValue(page.payload);
   const journey = recordValue(payload.journey);
+  const publicJourney = journey.version === 3 ? journey : undefined;
   const worldCommit = recordValue(journey.worldCommit);
   const report = recordValue(journey.storyReport);
+  const regionalContext = recordValue(payload.regionalContext);
+  const regionId = optionalString(journey.regionId) || optionalString(regionalContext.regionId);
+  const receipt = recordValue(payload.receipt);
+  const receiptEvents = Array.isArray(receipt.canonicalEvents)
+    ? receipt.canonicalEvents.map(recordValue)
+    : [];
+  const sourceEventIds = Array.isArray(receipt.canonicalEvents)
+    ? stringArray(receipt.canonicalEvents.map((event: unknown) => recordValue(event).eventId))
+    : [];
   const status = optionalString(page.status) || "active";
   const expiresAt = optionalString(page.expiresAt);
   const expiresAtMs = expiresAt ? Date.parse(expiresAt) : Number.POSITIVE_INFINITY;
   const unexpired = !expiresAt || (Number.isFinite(expiresAtMs) && expiresAtMs > Date.now());
-  const eligible = status === "active"
-    && unexpired
-    && worldCommit.status === "solidified"
-    && report.kind === "grounded_story_report"
-    && optionalString(journey.journeyId)
-    && optionalString(journey.regionId);
+  const eligible = status === "active" && unexpired && optionalString(journey.journeyId) && regionId
+    && (publicJourney
+      ? recordValue(publicJourney.outcome).status === "completed"
+        && receiptEvents.some((event) => event.eventType === "journey_world_solidified")
+      : worldCommit.status === "solidified" && report.kind === "grounded_story_report");
   const existingSource = db.prepare(`
     SELECT
       source.page_hash,
@@ -649,7 +731,9 @@ export function indexCanonicalResultPageForWorldMemory(db: DatabaseSync, pageVal
     `).run(pageId, sourceRevision, pageHash, expiresAt || null, nowIso());
     return 0;
   }
-  const chunks = canonicalStoryChunks(report);
+  const chunks = publicJourney
+    ? canonicalPlayerJourneyChunks(publicJourney, sourceEventIds)
+    : canonicalStoryChunks(report);
   if (chunks.length === 0) {
     db.prepare("DELETE FROM world_memory_chunks WHERE source_page_id = ?").run(pageId);
     db.prepare(`
@@ -668,8 +752,8 @@ export function indexCanonicalResultPageForWorldMemory(db: DatabaseSync, pageVal
   }
   const timestamp = nowIso();
   const journeyId = String(journey.journeyId);
-  const regionId = String(journey.regionId);
-  const sourceEventIds = stringArray(report.sourceEventIds);
+  const resolvedRegionId = String(regionId);
+  const legacySourceEventIds = stringArray(report.sourceEventIds);
   db.prepare("DELETE FROM world_memory_chunks WHERE source_page_id = ? AND chunk_index >= ?")
     .run(pageId, chunks.length);
   const statement = db.prepare(`
@@ -722,7 +806,7 @@ export function indexCanonicalResultPageForWorldMemory(db: DatabaseSync, pageVal
       sourceRevision,
       chunk.index,
       journeyId,
-      regionId,
+      resolvedRegionId,
       optionalString(journey.startedAtWorldTime) || null,
       optionalString(journey.dueAtWorldTime) || optionalString(journey.settledAtWorldTime) || null,
       expiresAt || null,
@@ -730,7 +814,7 @@ export function indexCanonicalResultPageForWorldMemory(db: DatabaseSync, pageVal
       chunk.content,
       cjkWorldMemoryTokens(`${chunk.title}\n${chunk.content}`, 4096).join(" "),
       contentHash,
-      JSON.stringify(sourceEventIds),
+      JSON.stringify(publicJourney ? sourceEventIds : legacySourceEventIds),
       timestamp,
       timestamp,
     );

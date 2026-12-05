@@ -172,16 +172,22 @@ function parsePublicReleaseEvidence(value: unknown): PublicReleaseEvidence {
 }
 
 export function migratePublicReleaseEvidenceSchema(db: DatabaseSync) {
-  const existing = db.prepare("SELECT version FROM schema_migrations WHERE version = ?")
-    .get(PUBLIC_RELEASE_EVIDENCE_SCHEMA_MIGRATION);
+  const existing = db.prepare(`
+    SELECT name
+    FROM sqlite_master
+    WHERE type = 'table' AND name = 'public_release_evidence'
+  `).get();
   if (existing) return;
 
   let transactionStarted = false;
   try {
     db.exec("BEGIN IMMEDIATE");
     transactionStarted = true;
-    const concurrentlyApplied = db.prepare("SELECT version FROM schema_migrations WHERE version = ?")
-      .get(PUBLIC_RELEASE_EVIDENCE_SCHEMA_MIGRATION);
+    const concurrentlyApplied = db.prepare(`
+      SELECT name
+      FROM sqlite_master
+      WHERE type = 'table' AND name = 'public_release_evidence'
+    `).get();
     if (!concurrentlyApplied) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS public_release_evidence (
@@ -190,7 +196,7 @@ export function migratePublicReleaseEvidenceSchema(db: DatabaseSync) {
           evidence_json TEXT NOT NULL
         );
       `);
-      db.prepare("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)")
+      db.prepare("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)")
         .run(PUBLIC_RELEASE_EVIDENCE_SCHEMA_MIGRATION, new Date().toISOString());
     }
     db.exec("COMMIT");

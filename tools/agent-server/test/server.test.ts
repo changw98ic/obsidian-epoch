@@ -6,6 +6,11 @@ import path from "node:path";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { createEpochGameCore } from "../lib/epoch/gameCore.ts";
+import {
+  createInMemoryJourneyContinuationStore,
+  createJourneyContinuationService,
+  type JourneyContinuationService,
+} from "../lib/epoch/journeyContinuationSession.ts";
 import { createSequentialEpochIdFactory, type EpochClock } from "../lib/epoch/protocol.ts";
 import { createAgentHttpServer, disposeAgentHttpServerTransport, parseMcpToolResultPayload } from "../lib/httpServer.ts";
 import { createAgentWorldRuntime } from "../lib/mcpRuntimeCore.ts";
@@ -467,6 +472,7 @@ async function withHttpServer<T>(
     readonly mcpBearerToken?: string;
     readonly health?: { readonly store?: { readonly kind: "memory" | "jsonl" | "sqlite"; readonly sqlitePath?: string } };
     readonly publicReleaseEvidenceStore?: PublicReleaseEvidenceStore;
+    readonly journeyContinuationService?: JourneyContinuationService;
   } = {},
 ) {
   const server = createAgentHttpServer({
@@ -478,6 +484,7 @@ async function withHttpServer<T>(
     mcpBearerToken: options.mcpBearerToken,
     health: options.health,
     publicReleaseEvidenceStore: options.publicReleaseEvidenceStore,
+    journeyContinuationService: options.journeyContinuationService,
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -8025,8 +8032,9 @@ test("HTTP exposes the browser Agent console and its static media assets", async
     assert.equal(manifest.body.publicPages.console, "/epoch/web-play");
     assert.equal(manifest.body.publicPages.webPlay, "/epoch/web-play");
     assert.match(manifest.body.publicSurface.version, /^sha256:[a-f0-9]{64}$/);
-    assert.equal(manifest.body.publicSurface.canonicalPlayerContinuePath, "/epoch/web-play");
-    assert.deepEqual(manifest.body.publicSurface.legacyPlayerContinuePaths, ["/epoch/console"]);
+    assert.equal(manifest.body.publicPages.continuation, "/epoch/continue/{continuationId}");
+    assert.equal(manifest.body.publicSurface.canonicalPlayerContinuePath, "/epoch/continue/{continuationId}");
+    assert.deepEqual(manifest.body.publicSurface.legacyPlayerContinuePaths, ["/epoch/console", "/epoch/web-play"]);
     const publicSurfaceVersion = manifest.body.publicSurface.version;
 
     const installPage = await getText(baseUrl, "/epoch/install");
@@ -8045,6 +8053,34 @@ test("HTTP exposes the browser Agent console and its static media assets", async
     assert.match(webPlayPage.text, /window\.__WORLD_MAP_DATA__/);
     assert.match(webPlayPage.text, /<base href="\/epoch\/web-play\/">/);
     assert.match(webPlayPage.text, new RegExp(`<meta name="obsidian-epoch-public-surface" content="${publicSurfaceVersion}">`));
+
+    const identityCountBeforeLegacyLink = runtime.epochProgress({}).identities.length;
+    const legacyContinuationResponse = await fetch(
+      `${baseUrl}/epoch/web-play?continuation=jct.old-secret-that-must-not-be-read`,
+      {
+        headers: {
+          referer: `${baseUrl}/epoch/result/page_historical?shareToken=share-historical&shareVersion=4`,
+        },
+      },
+    );
+    const legacyContinuationHtml = await legacyContinuationResponse.text();
+    assert.equal(legacyContinuationResponse.status, 410);
+    assert.equal(legacyContinuationResponse.headers.get("cache-control"), "no-store");
+    assert.equal(legacyContinuationResponse.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(legacyContinuationResponse.headers.get("x-robots-tag"), "noindex, nofollow");
+    assert.match(legacyContinuationHtml, /这个旧续局地址已经停用/u);
+    assert.match(legacyContinuationHtml, /旧地址不会再恢复身份或创建新身份/u);
+    assert.match(
+      legacyContinuationHtml,
+      /href="\/epoch\/result\/page_historical\?shareToken=share-historical&amp;shareVersion=4">返回原结果页<\/a>/u,
+    );
+    assert.doesNotMatch(legacyContinuationHtml, /old-secret-that-must-not-be-read/u);
+    assert.equal(runtime.epochProgress({}).identities.length, identityCountBeforeLegacyLink);
+
+    const removedTokenApi = await getJson(baseUrl, "/api/epoch/continuation?token=jct.removed");
+    assert.equal(removedTokenApi.status, 404);
+    assert.deepEqual(removedTokenApi.body, { error: "not_found" });
+
     const consoleScriptMatch = webPlayPage.text.match(/<script type="module" src="([^"]+)"><\/script>/);
     assert.ok(consoleScriptMatch, "missing console module script");
     const consoleScriptPath = new URL(consoleScriptMatch[1], `${baseUrl}/epoch/web-play/`).pathname;
@@ -9334,7 +9370,18 @@ test("HTTP MCP persists Agent-native three-phase Journey events and final verifi
   const writes: { fileName: string; record: Record<string, any> }[] = [];
   let realNow = "2026-07-12T00:00:00.000Z";
   let worldNow = "2026-01-01T08:00:00.000Z";
+  let continuationSequence = 0;
   const phase6Stores = createPhase6InMemoryStores();
+  const journeyContinuationService = createJourneyContinuationService({
+    store: createInMemoryJourneyContinuationStore(),
+    signingKey: {
+      keyId: "http-mcp-persistence-continuation-v1",
+      secret: "http-mcp-persistence-continuation-signing-key-0123456789",
+    },
+    now: () => realNow,
+    publicIdFactory: () => `continue_http_mcp_${String(++continuationSequence).padStart(24, "0")}`,
+    claimIdFactory: () => `claim_http_mcp_${String(continuationSequence).padStart(24, "0")}`,
+  });
   const runtime = createAgentWorldRuntime({
     epoch: {
       idFactory: createSequentialEpochIdFactory("http_mcp_journey_persist"),
@@ -9342,6 +9389,7 @@ test("HTTP MCP persists Agent-native three-phase Journey events and final verifi
       phase6JourneyContextStore: phase6Stores.phase6JourneyContextStore,
       phase6ExperimentStore: phase6Stores.phase6ExperimentStore,
       phase6RagTraceStore: phase6Stores.phase6RagTraceStore,
+      journeyContinuationService,
     },
     journey: {
       now: () => realNow,
@@ -9461,17 +9509,14 @@ test("HTTP MCP persists Agent-native three-phase Journey events and final verifi
     assert.equal(settledTool.status, 200);
     const settled = JSON.parse(settledTool.body.content[0].text);
     assert.equal(settled.journey.status, "settled");
-    assert.equal(settled.finalVerification.page.payload.journey.status, "settled");
+    assert.equal(settled.finalVerification.page.payload.journey.version, 3);
     assert.equal(settled.storyReport.kind, "grounded_story_report");
     assert.equal(settled.storyReport.version, 3);
     assert.ok(settled.storyReport.chapters.length >= 3);
     assert.ok(settled.storyReport.narrative.length > 0);
     assert.equal(settled.mission.status, "completed");
     assert.equal(settled.storyReport.resolution.missionStatus, "completed");
-    assert.equal(
-      settled.finalVerification.page.payload.journey.storyReport.narrative,
-      settled.storyReport.narrative,
-    );
+    assert.equal(settled.finalVerification.page.payload.journey.outcome.status, "completed");
     assert.equal(settled.interactionLog.kind, "journey_interaction_log");
     assert.equal(settled.interactionLog.entries.length, settled.episodes.length);
     assert.equal("interactionLog" in settled.finalVerification.page.payload.journey, false);
@@ -9481,10 +9526,7 @@ test("HTTP MCP persists Agent-native three-phase Journey events and final verifi
       serverFacts?: { sourceEventIds?: readonly string[] };
     }) => episode.serverFacts?.sourceEventIds || []);
     assert.equal(canonicalEpisodeEventIds.length, settled.episodes.length);
-    assert.deepEqual(
-      settled.finalVerification.page.payload.journey.episodes.map((episode: { narrative: unknown }) => episode.narrative),
-      settled.episodes.map((episode: { narrative: unknown }) => episode.narrative),
-    );
+    assert.ok(settled.finalVerification.page.payload.journey.narrativeBeats.length >= 3);
     verificationPageId = settled.finalVerification.page.pageId;
     verificationUrl = settled.finalVerification.page.urlPath;
     assert.equal(settled.journey.verification.urlPath, verificationUrl);
@@ -9500,23 +9542,19 @@ test("HTTP MCP persists Agent-native three-phase Journey events and final verifi
     }
     const publicPage = await getText(baseUrl, verificationUrl);
     assert.equal(publicPage.status, 200);
-    assert.match(publicPage.text, /完整故事报告/);
-    assert.match(publicPage.text, /这是一份面向玩家的完整故事/);
-    assert.doesNotMatch(publicPage.text, /本局任务|主目标：|成功条件|失败条件|历程时间线/);
-    assert.match(publicPage.text, /代号：/);
-    assert.match(publicPage.text, /轮回第一世/);
-    assert.match(publicPage.text, /故事内容：/);
-    assert.ok(settled.storyReport.chapters.every((chapter: { title?: string }) =>
-      typeof chapter.title === "string" && chapter.title.length > 0));
-    assert.match(publicPage.text, /任务完成度：/);
-    assert.match(publicPage.text, /身份还原度：/);
-    assert.ok(publicPage.text.includes(settled.storyReport.storyElements.time));
+    assert.match(publicPage.text, /黑曜纪元 · Journey 结算/);
+    assert.doesNotMatch(publicPage.text, /主目标：|成功条件|失败条件|历程时间线/);
+    assert.match(publicPage.text, /任务目标/);
+    assert.match(publicPage.text, /选择与因果/);
+    assert.match(publicPage.text, /完整结算/);
+    assert.match(publicPage.text, /下一行动/);
     assert.doesNotMatch(publicPage.text, /世界时间2026年|现实时间|北京时间/u);
-    assert.match(publicPage.text, /获得奖励：/);
-    assert.match(publicPage.text, /其他玩家影响：/);
+    assert.match(publicPage.text, /复制续局信息/);
+    assert.doesNotMatch(publicPage.text, /继续当前身份|带着本局结论继续|\?continuation=/);
     assert.doesNotMatch(publicPage.text, /该身份将无法保留/);
   }, {
     health: { store: { kind: "sqlite", sqlitePath: ":memory:" } },
+    journeyContinuationService,
     persistJsonl: async (fileName, record) => {
       writes.push({ fileName, record: record as Record<string, any> });
       if (fileName === "journey-events.jsonl" || fileName === "result-pages.jsonl") {
@@ -12921,9 +12959,9 @@ test("HTTP result pages expose settled state and regional context", async () => 
     assert.match(publicResult.text, /收获入账/);
     assert.doesNotMatch(publicResult.text, /下一步建议/);
     assert.match(publicResult.text, /区域动态/);
-    assert.match(publicResult.text, /区域控制/);
-    assert.match(publicResult.text, /暂无阵营掌控/);
-    assert.match(publicResult.text, /当前区域还没有公开控制者/);
+    assert.doesNotMatch(publicResult.text, /区域控制/);
+    assert.doesNotMatch(publicResult.text, /暂无阵营掌控/);
+    assert.doesNotMatch(publicResult.text, /当前区域还没有公开控制者/);
     assert.doesNotMatch(publicResult.text, /控制位开放/);
     assert.doesNotMatch(publicResult.text, /等待声明或起义/);
     assert.doesNotMatch(publicResult.text, /灰港公告栏结果页补给/);

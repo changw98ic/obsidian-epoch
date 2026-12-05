@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { after } from "node:test";
 
 import { createJourneyRunReceiptSqliteStore } from "../lib/epoch/journeyRunReceiptStore.ts";
+import { createJourneyContinuationService } from "../lib/epoch/journeyContinuationSession.ts";
 import {
   attachPhase6CommittedResultForPersistence,
   createPhase6CommittedResultSqliteStore,
@@ -601,11 +602,23 @@ async function openRuntime(
   const realNow = "2026-07-21T00:00:00.000Z";
   const worldNow = "2026-01-01T08:00:00.000Z";
   let journeySequence = 0;
+  let continuationSequence = 0;
   let persistedCommits = 0;
   const publicCommitTools: string[] = [];
+  const journeyContinuationService = createJourneyContinuationService({
+    store: stores.journeyContinuationStore,
+    signingKey: {
+      keyId: "phase6-restart-continuation-v1",
+      secret: "phase6-restart-continuation-signing-key-0123456789",
+    },
+    now: () => realNow,
+    publicIdFactory: () => `continue_phase6_${label}_${String(++continuationSequence).padStart(24, "0")}`,
+    claimIdFactory: () => `claim_phase6_${label}_${String(continuationSequence).padStart(24, "0")}`,
+  });
   const mcp = createAgentWorldMcpRuntime({
     ...loaded,
     ...(withCommittedSidecar ? { sqlitePath } : {}),
+    journeyContinuationService,
     journey: {
       idFactory: (kind: "journey" | "event") =>
         `${kind}_${label}_${String(++journeySequence).padStart(4, "0")}`,
@@ -633,6 +646,7 @@ async function openRuntime(
       phase6ExperimentStore: stores.phase6ExperimentStore,
       ...(committedStore ? { phase6CommittedResultStore: committedStore } : {}),
       phase6RagTraceStore: stores.phase6RagTraceStore,
+      journeyContinuationService,
     },
   });
 

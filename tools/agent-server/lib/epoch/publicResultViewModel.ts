@@ -1,11 +1,6 @@
 import { type EpochSharedResultPage } from "./runtime.ts";
-import {
-  publicEventTypeLabel,
-  publicRegionLabel,
-  publicResourceDescriptions,
-  publicResourceLabel,
-  publicText,
-} from "./publicVocabulary.ts";
+import type { PlayerJourneyView } from "./playerJourneyView.ts";
+import { publicEventTypeLabel, publicResourceDescriptions, publicResourceLabel, publicText } from "./publicVocabulary.ts";
 
 type ResultPagePayload = NonNullable<EpochSharedResultPage["payload"]>;
 
@@ -39,6 +34,7 @@ export interface PublicResultViewModel {
   readonly timeline: readonly PublicResultTimelineItem[];
   readonly consequences: readonly PublicResultConsequence[];
   readonly verification: PublicResultVerificationSummary;
+  readonly journey?: PlayerJourneyView;
 }
 
 function payloadRecord(value: unknown): Record<string, unknown> {
@@ -60,42 +56,28 @@ function isInternalResultName(value: string | undefined) {
 }
 
 function publicIdentityName(payload: ResultPagePayload) {
+  if (payload.journey) return payload.journey.identity.displayName;
   const identity = payload.progress.identity || payload.progress.identities.at(-1);
   const name = publicText(identity?.identityName || payload.progress.agentId || "行动身份");
   return isInternalResultName(name) ? "行动身份" : name;
 }
 
-function focusRegionId(payload: ResultPagePayload) {
-  return payload.journey?.regionId
-    || payload.focusHostedSession?.regionId
-    || payload.focusTurnCard?.regionId
-    || payload.regionalContext?.regionId;
-}
-
 function heroTitle(payload: ResultPagePayload) {
   if (payload.journey?.mission?.title) return publicText(payload.journey.mission.title);
-  const region = publicRegionLabel(focusRegionId(payload));
-  if (payload.runSummary?.runKind === "one_shot_journey" && region !== "未知区域") {
-    return `${region}探索历程`;
-  }
-  if (region !== "未知区域") return `${region}探索历程`;
   const identityName = publicIdentityName(payload);
   return identityName === "行动身份" ? "探索历程已更新" : `${identityName}的探索历程`;
 }
 
 function heroSummary(payload: ResultPagePayload) {
-  const region = publicRegionLabel(focusRegionId(payload));
-  if (payload.journey?.storyReport?.summary) return publicText(payload.journey.storyReport.summary);
+  if (payload.journey) return payload.journey.outcome.summary;
   const latestHostedAction = payload.focusHostedSession?.actions.at(-1);
-  const outcome = payload.focusTurnCard?.resolution?.outcomeSummary
-    || latestHostedAction?.outcomeSummary
-    || payload.journey?.stateDelta?.outcomeSummary;
+  const outcome = payload.focusTurnCard?.resolution?.outcomeSummary || latestHostedAction?.outcomeSummary;
   if (outcome && outcome !== payload.publicSafeSummary.text) {
-    return `${region} · ${publicText(outcome)}`;
+    return publicText(outcome);
   }
   const summary = publicText(payload.publicSafeSummary.text);
   return isInternalResultName(summary) || /install[_\s-]?smoke/i.test(summary)
-    ? `${region} · 本次探索已整理为可分享的历程摘要。`
+    ? "本次探索已整理为可分享的历程摘要。"
     : summary;
 }
 
@@ -110,16 +92,12 @@ function eventBody(event: ResultPagePayload["progress"]["latestEvents"][number],
 }
 
 function eventTimeline(payload: ResultPagePayload): readonly PublicResultTimelineItem[] {
-  if (payload.journey?.episodes.length) {
-    return payload.journey.episodes.map((episode, index) => ({
-      title: publicText(episode.title),
-      body: episode.narrative
-        ? publicText(episode.narrative.kind === "grounded_narrative" && episode.narrative.postcard
-            ? episode.narrative.postcard.text
-            : episode.narrative.confirmedFacts.map((fact) => fact.text).join("；"))
-        : `${publicRegionLabel(payload.journey?.regionId)} · 服务器记录结果：${publicText(episode.outcomeKey)}`,
+  if (payload.journey) {
+    return payload.journey.narrativeBeats.map((item, index) => ({
+      title: item.title,
+      body: item.observedConsequence,
       marker: `第 ${index + 1} 段`,
-      meta: payload.journey?.startedAtWorldTime || payload.generatedAt,
+      meta: item.whyItMatters,
     }));
   }
   const entries = payload.progress.latestEvents.slice(0, 12).map((event, index) => ({
@@ -138,8 +116,23 @@ function eventTimeline(payload: ResultPagePayload): readonly PublicResultTimelin
 }
 
 function consequences(payload: ResultPagePayload): readonly PublicResultConsequence[] {
-  const journeyOutcome = payload.journey?.stateDelta?.outcomeSummary;
-  if (journeyOutcome) return [{ label: "旅程结果", value: publicText(journeyOutcome), note: "来自服务器结算的共同事实。" }];
+  if (payload.journey) {
+    const settlement = payload.journey.settlement;
+    const lines = [
+      ...settlement.resourceChanges,
+      ...settlement.itemChanges,
+      ...settlement.progressionChanges,
+      ...settlement.worldChanges,
+    ];
+    if (lines.length === 0) {
+      return [{ label: "本局结算", value: "无变化", note: settlement.noChangeSummary }];
+    }
+    return lines.map((line) => ({
+      label: line.label,
+      value: `${line.before} → ${line.after}（${line.delta > 0 ? "+" : ""}${line.delta}）`,
+      note: line.reason,
+    }));
+  }
   const resources = Object.entries(payload.progress.resources)
     .filter(([, amount]) => Number(amount || 0) !== 0)
     .map(([resourceId, amount]) => ({
@@ -155,9 +148,9 @@ export function buildPublicResultViewModel(page: EpochSharedResultPage & { reado
   const payload = page.payload;
   const title = heroTitle(payload);
   const eventCount = payload.receipt.canonicalEvents.length;
-  const statusLabel = payload.journey?.mission?.status === "completed"
+  const statusLabel = payload.journey?.outcome.status === "completed"
     ? "任务完成"
-    : payload.journey?.mission?.status === "failed"
+    : payload.journey?.outcome.status === "failed"
       ? "任务失败"
       : payload.runSummary?.runKind === "one_shot_journey" && payload.runSummary.endingReason === "completed"
         ? "完整历程已结算"
@@ -179,5 +172,6 @@ export function buildPublicResultViewModel(page: EpochSharedResultPage & { reado
       eventCount,
       payloadHash: payload.receipt.payloadHash,
     },
+    ...(payload.journey ? { journey: payload.journey } : {}),
   };
 }

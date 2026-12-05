@@ -43,6 +43,7 @@ import {
   type SettlementContext,
 } from "../lib/epoch/journeySettlementRules.ts";
 import type { RoleplayScore } from "../lib/epoch/journeyRoleplayRules.ts";
+import { makeCompleteJourneyGradeEvidence } from "./support/journeyGradeTestFixture.ts";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -70,6 +71,11 @@ function makeCtx(overrides: Partial<SettlementContext> = {}): SettlementContext 
     hiddenObjectiveIds: [],
     mainLineSucceeded: true,
     hiddenComplete: true,
+    gradeEvidence: makeCompleteJourneyGradeEvidence({
+      mainObjectiveIds: ["main_1"],
+      mainCompleted: overrides.mainLineSucceeded ?? true,
+      executionQualityBps: overrides.resultComponentInputs?.executionQualityBps ?? 0,
+    }),
     actionResolutions: [],
     selfLossSourceEventsByKind: {
       resource_cost: [],
@@ -96,6 +102,10 @@ function withResultInputs(
 ): SettlementContext {
   return {
     ...ctx,
+    gradeEvidence: {
+      ...ctx.gradeEvidence,
+      executionQualityBps: execBps,
+    },
     resultComponentInputs: {
       mainCompletionBps: mainBps,
       bonusMainCompletionBps: 0,
@@ -253,7 +263,7 @@ test("self-loss magnitude: lifetime_delta only counts negative magnitude", () =>
 // Settlement decision tier boundaries
 // ---------------------------------------------------------------------------
 
-test("deriveSettlementDecision: tier boundary table", () => {
+test("deriveSettlementDecision: canonical grade boundary table", () => {
   const testCases: ReadonlyArray<readonly [number, "未及格" | "及格" | "良好" | "优秀" | "惊世"]> = [
     [3_999, "未及格"],
     [4_000, "及格"],
@@ -261,25 +271,13 @@ test("deriveSettlementDecision: tier boundary table", () => {
     [5_500, "良好"],
     [6_999, "良好"],
     [7_000, "优秀"],
-    [8_499, "优秀"],
-    [8_500, "惊世"],
+    [9_399, "优秀"],
+    [9_400, "惊世"],
   ];
   for (const [totalBps, expectedTier] of testCases) {
-    const ctx = withResultInputs(makeCtx(), totalBps);
-    // Override resultComponentInputs with a synthetic that yields exactly
-    // totalBps by setting mainCompletionBps to totalBps * (1/0.6).
-    const syntheticCtx: SettlementContext = {
-      ...ctx,
-      resultComponentInputs: {
-        mainCompletionBps: Math.round(totalBps / 0.6),
-        bonusMainCompletionBps: 0,
-        sideCompletionBps: 0,
-        executionQualityBps: 0,
-        penaltyBps: 0,
-      },
-    };
-    const score = buildConsequenceScore(syntheticCtx);
-    const decision = deriveSettlementDecision(syntheticCtx, score);
+    const ctx = withResultInputs(makeCtx(), totalBps, totalBps, totalBps);
+    const score = buildConsequenceScore(ctx);
+    const decision = deriveSettlementDecision(ctx, score);
     assert.equal(
       decision.tier,
       expectedTier,
@@ -289,10 +287,13 @@ test("deriveSettlementDecision: tier boundary table", () => {
 });
 
 test("deriveSettlementDecision: main-incomplete forces 未及格 even at high score", () => {
-  const ctx = {
-    ...withResultInputs(makeCtx(), 10_000, 10_000, 10_000),
+  const ctx = withResultInputs(makeCtx({
     mainLineSucceeded: false,
-  };
+    gradeEvidence: makeCompleteJourneyGradeEvidence({
+      mainObjectiveIds: ["main_1"],
+      mainCompleted: false,
+    }),
+  }), 10_000, 10_000, 10_000);
   const score = buildConsequenceScore(ctx);
   const decision = deriveSettlementDecision(ctx, score);
   assert.equal(decision.tier, "未及格");
@@ -300,19 +301,20 @@ test("deriveSettlementDecision: main-incomplete forces 未及格 even at high sc
   assert.equal(decision.worldCommit.reason, "main_incomplete");
 });
 
-test("deriveSettlementDecision: hidden-incomplete caps tier at 优秀", () => {
+test("deriveSettlementDecision: legacy hidden audit state does not change the grade", () => {
   const ctx = {
     ...withResultInputs(makeCtx(), 10_000, 10_000, 10_000),
     hiddenComplete: false,
   };
   const score = buildConsequenceScore(ctx);
   const decision = deriveSettlementDecision(ctx, score);
-  assert.equal(decision.tier, "优秀");
+  assert.equal(decision.tier, "惊世");
+  assert.equal(decision.grade.tier, "惊世");
   assert.equal(decision.worldCommit.status, "solidified");
   assert.equal(decision.worldCommit.reason, "main_completed_and_above_threshold");
 });
 
-test("惊世 requires hiddenComplete=true AND totalBps>=8500", () => {
+test("惊世 requires complete evidence and totalBps>=9400", () => {
   const ctx = withResultInputs(makeCtx({ hiddenComplete: true }), 10_000, 10_000, 10_000);
   const score = buildConsequenceScore(ctx);
   const decision = deriveSettlementDecision(ctx, score);
@@ -348,10 +350,13 @@ test("worldCommit: threshold-meeting solidify", () => {
 // ---------------------------------------------------------------------------
 
 test("reward: 未及格 tier produces no grant resources", () => {
-  const ctx = {
-    ...withResultInputs(makeCtx(), 1_000),
+  const ctx = withResultInputs(makeCtx({
     mainLineSucceeded: false,
-  };
+    gradeEvidence: makeCompleteJourneyGradeEvidence({
+      mainObjectiveIds: ["main_1"],
+      mainCompleted: false,
+    }),
+  }), 1_000);
   const score = buildConsequenceScore(ctx);
   const decision = deriveSettlementDecision(ctx, score);
   assert.equal(decision.tier, "未及格");

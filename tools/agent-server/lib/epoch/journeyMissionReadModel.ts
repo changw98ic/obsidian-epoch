@@ -24,7 +24,6 @@ export interface JourneyMissionTask {
   readonly sequence: number;
   readonly title: string;
   readonly objective: string;
-  readonly completionCriteria: string;
   readonly status: JourneyMissionTaskStatus;
   readonly evidenceEpisodeIds: readonly string[];
   readonly sourceEventIds: readonly string[];
@@ -42,17 +41,16 @@ export interface JourneyMissionOutcome {
 
 export interface JourneyMission {
   readonly kind: "journey_mission";
-  readonly version: 1;
+  readonly version: 2;
   readonly missionId: string;
   readonly journeyId: string;
   readonly title: string;
   readonly playerObjective: string;
   readonly briefing: string;
   readonly primaryObjective: string;
+  readonly actor: string;
+  readonly urgency: string;
   readonly stakes: string;
-  readonly successCriteria: readonly string[];
-  readonly failureConditions: readonly string[];
-  readonly failureConsequences: readonly string[];
   readonly status: JourneyMissionStatus;
   readonly currentTaskId?: JourneyMissionTask["taskId"];
   readonly tasks: readonly JourneyMissionTask[];
@@ -174,7 +172,6 @@ function buildGeneratedJourneyMission(
       sequence: index + 2,
       title: objective.title,
       objective: objective.objective,
-      completionCriteria: objective.completionCriteria,
       status,
       ...taskEvidence(episode),
     };
@@ -186,7 +183,6 @@ function buildGeneratedJourneyMission(
       sequence: 1,
       title: "抵达任务区域",
       objective: `沿已确认路线抵达${clean(publicRegionLabel(input.regionId)) || "任务区域"}。`,
-      completionCriteria: "抵达行动进入服务器签名记录。",
       status: reached ? "completed" : terminal ? "failed" : arrival ? "failed" : "active",
       ...taskEvidence(arrival),
     },
@@ -197,7 +193,6 @@ function buildGeneratedJourneyMission(
       sequence: objectiveTasks.length + 2,
       title: "完成返程",
       objective: completionReturnObjective(completionResult),
-      completionCriteria: "返程行动与服务端最终结算均已完成。",
       status: safelyReturned ? "completed" : terminal ? "failed" : returning ? "active" : "pending",
       ...taskEvidence(returning),
     },
@@ -216,30 +211,24 @@ function buildGeneratedJourneyMission(
   const outcome: JourneyMissionOutcome | undefined = terminal ? {
     result: success ? "success" : "failure",
     summary: success
-      ? `主线完成并安全返程；服务端依据签名行动判定为“${input.completionTier}”。`
-      : `主线未全部完成或未安全返程；服务端判定为“${input.completionTier}”。`,
+      ? `你办成了主线并安全返回，本次结果为“${input.completionTier}”。`
+      : `主线没有全部办成，或你没能安全返回；本次结果为“${input.completionTier}”。`,
     completedTaskCount: tasks.filter((task) => task.status === "completed").length,
     totalTaskCount: tasks.length,
     ...(input.completionTier ? { completionTier: input.completionTier } : {}),
   } : undefined;
   return {
     kind: "journey_mission",
-    version: 1,
+    version: 2,
     missionId: `mission:${input.journeyId}`,
     journeyId: input.journeyId,
     title: taskPlan.title,
     playerObjective: clean(input.playerObjective) || taskPlan.taskType,
-    briefing: taskPlan.premise,
+    briefing: taskPlan.playerBrief.incident,
     primaryObjective: taskPlan.primaryObjective,
-    stakes: `主线决定是否及格；支线决定良好或优秀；只有同时达成服务端隐藏条件才能获得惊世评价。`,
-    successCriteria: [
-      ...taskPlan.objectives.filter((objective) => requiredMainIds.has(objective.objectiveId))
-        .map((objective) => objective.completionCriteria),
-      completionReturnObjective(completionResult),
-      "由服务端读取签名行动事件完成结算。",
-    ],
-    failureConditions: ["任一主线目标没有由对应签名行动完成。", "旅程取消、身份终结或缺少返程结算。"],
-    failureConsequences: ["未完成部分不发放奖励；客户端叙述不能替代服务器结算。"],
+    actor: taskPlan.playerBrief.actor,
+    urgency: taskPlan.playerBrief.urgency,
+    stakes: taskPlan.playerBrief.failureConsequence,
     status,
     ...(currentTaskId && !terminal ? { currentTaskId } : {}),
     tasks,

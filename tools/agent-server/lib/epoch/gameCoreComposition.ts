@@ -3856,7 +3856,9 @@ export function createEpochGameCore(options: EpochGameCoreOptions = {}) {
           return score + (objectiveKind === "side" ? 8 : 6);
         }, 0))
       : 0;
-    const journeyResolution = session.sceneContract && signedJourneyAction?.taskObjectiveId
+    const journeyResolution = session.sceneContract
+      && signedJourneyAction
+      && (signedJourneyAction.taskObjectiveId || signedJourneyAction.optionKey === "recall_without_objective")
       ? resolveJourneyAction({
           agentId: session.agentId,
           journeyId: session.sceneContract.journeyId,
@@ -3886,6 +3888,11 @@ export function createEpochGameCore(options: EpochGameCoreOptions = {}) {
             forcedFailure: {
               reason: "intent_not_supported" as const,
               preparationSteps: input.intentAudit?.preparationSteps || [],
+            },
+          } : signedJourneyAction.optionKey === "recall_without_objective" ? {
+            forcedFailure: {
+              reason: "safe_recall" as const,
+              preparationSteps: [],
             },
           } : {}),
         })

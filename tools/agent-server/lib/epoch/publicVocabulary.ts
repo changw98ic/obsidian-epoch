@@ -4,6 +4,19 @@ export const publicResourceLabels: Record<string, string> = {
   stamina: "体力",
   focus: "专注点",
   legend: "传说",
+  material_cultivation_essence: "修行精华",
+  material_forging_alloy: "锻造合金",
+};
+
+export const publicProgressionLabels: Record<string, string> = {
+  strength: "力量成长",
+  agility: "敏捷成长",
+  physique: "体魄成长",
+  intellect: "智识成长",
+  willpower: "意志成长",
+  spirituality: "灵性成长",
+  investigation: "调查进度",
+  identity_viability: "身份延续状态",
 };
 
 export const publicResourceDescriptions: Record<string, string> = {
@@ -58,13 +71,24 @@ export const publicTrustedRunnerLabels: Record<string, string> = {
 };
 
 export const publicEventTypeLabels: Record<string, string> = {
+  information_acquisition: "取得信息",
   identity_issued: "身份入场",
   turn_card_created: "探索节点生成",
   turn_resolved: "完成行动",
   hosted_session_started: "探索节点生成",
   resource_granted: "收获入账",
+  resource_spent: "行动资源支出",
+  attribute_gained: "成长提升",
+  item_created: "获得道具",
   hosted_action_recorded: "托管行动",
   journey_world_solidified: "镜像对局固化",
+  agent_faction_standing_changed: "阵营声望变化",
+  npc_relationship_recorded: "人物关系变化",
+  npc_identity_doubt: "人物身份疑虑",
+  region_influence_changed: "地区影响变化",
+  identity_viability_projected: "身份延续状态更新",
+  world_object_state_changed: "世界对象状态变化",
+  hidden_prerequisite_link_changed: "隐藏前置状态变化",
   downtime_set: "托管设置",
   downtime_tick_resolved: "托管结算",
   downtime_claimed: "托管领取",
@@ -157,6 +181,13 @@ export const publicFactionLabels: Record<string, string> = {
   gray_watch: "灰港守望",
   cinder_archive: "烬火档案馆",
   white_tower_compact: "白塔盟约",
+  organization_gray_harbor_civic_office: "灰港民务所",
+  organization_quantum_research_group: "量子实验组",
+  organization_cathedral_novitiate: "圣堂见习院",
+  organization_forest_hunters: "腐林猎团",
+  organization_tide_clinic: "潮汐诊所",
+  organization_wave_station: "拾波站",
+  organization_ash_outpost: "灰烬哨站",
 };
 
 export const publicRarityLabels: Record<string, string> = {
@@ -230,6 +261,10 @@ const publicRegionLabels: Record<string, string> = {
   region_data_tower: "废弃数据塔",
   region_orbit_city: "轨道城",
   region_trench: "深沟",
+  region_deepsea_carcass: "深海尸骸",
+  region_shanhai_forest: "山海森林",
+  region_wet_valley: "湿谷",
+  region_divine_corpse_mine: "神尸矿区",
   region_collective_dream_pool: "集体梦池",
   region_space_rift: "空间裂缝",
   region_non_euclidean_cave: "非欧洞穴",
@@ -244,6 +279,130 @@ const publicRegionLabels: Record<string, string> = {
   region_prophecy_server: "预言服务器",
   region_orbital_cathedral: "轨道圣堂",
 };
+
+export const publicJourneyNarrativeKindLabels: Record<string, string> = {
+  setup: "背景",
+  decision: "决定",
+  consequence: "后果",
+  resolution: "结论",
+};
+
+export const publicJourneyWorldKindLabels: Record<string, string> = {
+  npc: "人物关系",
+  faction: "阵营声望",
+  region: "地区影响",
+};
+
+export const publicJourneyOutcomeLabels: Record<string, string> = {
+  completed: "已完成",
+  failed: "未完成",
+};
+
+export const publicJourneyTaskLabels: Record<string, string> = {
+  resource_acquisition: "取得资源",
+  information_acquisition: "取得信息",
+  structured_challenge: "完成结构化挑战",
+  companion_support: "支援同伴",
+  resource_preservation: "保护资源",
+  priority_commission: "完成优先委托",
+  crisis_retreat: "从危机中撤退",
+  cultivation_material: "取得修行材料",
+  crafting_material: "取得制作材料",
+  repeated_route_audit: "检查重复路线变化",
+};
+
+export const publicJourneyReasonLabels: Record<string, string> = {
+  journey_side_objective: "完成支线目标后的结算",
+  journey_risk_reward: "承担并化解风险后的额外结算",
+  journey_action_cost: "执行本局行动的资源支出",
+  journey_solidified: "本局镜像结果固化后的世界结算",
+  journey_objective: "本局目标结果带来的世界变化",
+  journey_entry_reserve: "进入本局时预留的行动资源",
+  journey_viability_projected: "本局结算对身份延续状态的影响",
+  journey_grade: "依据本局评级发放的结算",
+  journey_material: "依据本局评级发放的材料结算",
+};
+
+export type PublicVocabularyKind =
+  | "region"
+  | "resource"
+  | "progression"
+  | "event"
+  | "faction"
+  | "journey_narrative"
+  | "journey_world"
+  | "journey_outcome"
+  | "journey_task"
+  | "journey_reason";
+
+const publicVocabularyByKind: Readonly<Record<PublicVocabularyKind, Record<string, string>>> = {
+  region: publicRegionLabels,
+  resource: publicResourceLabels,
+  progression: publicProgressionLabels,
+  event: publicEventTypeLabels,
+  faction: publicFactionLabels,
+  journey_narrative: publicJourneyNarrativeKindLabels,
+  journey_world: publicJourneyWorldKindLabels,
+  journey_outcome: publicJourneyOutcomeLabels,
+  journey_task: publicJourneyTaskLabels,
+  journey_reason: publicJourneyReasonLabels,
+};
+
+export function requirePublicVocabularyLabel(
+  kind: PublicVocabularyKind,
+  value: string | undefined,
+): string {
+  const key = String(value ?? "").trim();
+  const label = publicVocabularyByKind[kind][key];
+  if (!key || !label) throw new Error(`public_vocabulary_missing:${kind}:${key || "empty"}`);
+  return label;
+}
+
+export function requirePublicRegionLabel(regionId: string | undefined): string {
+  return requirePublicVocabularyLabel("region", regionId);
+}
+
+/**
+ * Strict text boundary for V3 Journey-visible prose. Known internal labels are
+ * translated; unknown snake_case tokens and tool names stop publication.
+ */
+export function publicV3Text(value: unknown): string {
+  const raw = String(value ?? "");
+  if (/\bobsidian_epoch\.[a-z][a-z0-9_]*\b/iu.test(raw)) {
+    throw new Error("public_vocabulary_forbidden:tool_name");
+  }
+  const knownTokens: Readonly<Record<string, string>> = {
+    ...publicRegionLabels,
+    ...publicResourceLabels,
+    ...publicEventTypeLabels,
+    ...publicFactionLabels,
+    ...publicJourneyNarrativeKindLabels,
+    ...publicJourneyWorldKindLabels,
+    ...publicJourneyOutcomeLabels,
+    ...publicJourneyTaskLabels,
+    ...publicJourneyReasonLabels,
+  };
+  for (const token of raw.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/giu) || []) {
+    if (!knownTokens[token]) throw new Error(`public_vocabulary_missing:text:${token}`);
+  }
+  const text = publicText(raw).replace(/([\p{Script=Han}])\s+([\p{Script=Han}])/gu, "$1$2");
+  const residual = text.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/iu)?.[0];
+  if (residual) throw new Error(`public_vocabulary_missing:text:${residual}`);
+  return text;
+}
+
+/**
+ * Turns a server-owned Journey reason code into one stable public sentence.
+ * Opaque ids after the first colon are deliberately discarded. Unknown codes
+ * fail closed instead of exposing internal names or inventing an explanation.
+ */
+export function publicJourneyLedgerReason(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  const code = raw.match(/^([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?::|$)/u)?.[1];
+  return code
+    ? requirePublicVocabularyLabel("journey_reason", code)
+    : publicV3Text(raw);
+}
 
 export function publicRegionLabel(regionId: string | undefined): string {
   if (!regionId) return "未知区域";
@@ -262,6 +421,7 @@ function replaceKnownPublicLabels(text: string, labels: Record<string, string>):
 export function publicText(value: unknown): string {
   let text = replaceKnownPublicLabels(String(value ?? ""), publicRegionLabels);
   text = replaceKnownPublicLabels(text, publicEventTypeLabels);
+  text = replaceKnownPublicLabels(text, publicJourneyTaskLabels);
   text = text
     .replace(/\bsha256:[a-f0-9]+\b/gi, "校验码已记录")
     .replace(/\bclaim:[a-z0-9:._-]+\b/gi, "设定条目")
@@ -321,6 +481,7 @@ export function publicText(value: unknown): string {
     .replace(/预档未来钩子/g, "整理后续线索");
   text = replaceKnownPublicLabels(text, publicRegionLabels);
   text = replaceKnownPublicLabels(text, publicEventTypeLabels);
+  text = replaceKnownPublicLabels(text, publicJourneyTaskLabels);
   text = text.replace(/_/g, " ");
   if (/^(epoch agent|explorer|epoch event|epoch page|epoch turn card|epoch agent install|server hosted job|turn card|session|action|npc|npc candidate|news|objective|resource node|anomaly|order|direct trade|bounty|party run|raid|retaliation|relationship|diplomacy|agent npc bond|npc memory|household|organization|organization membership|organization politics|npc career|npc location|npc asset|npc health|item|social hook|season|trace|monument|message|legend award|moderation|risk review|confirmation|lore contribution|lore adjudication|command|correlation)\s/i.test(text)) {
     return "已记录";

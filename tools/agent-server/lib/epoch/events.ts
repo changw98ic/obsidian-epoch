@@ -1770,6 +1770,12 @@ export interface EpochActionExplanation {
   readonly expectedBenefit: string;
 }
 
+export interface HostedActionTradeoff {
+  readonly costs: readonly string[];
+  readonly expectedBenefits: readonly string[];
+  readonly possibleLosses: readonly string[];
+}
+
 export interface HostedActionOptionPayload {
   readonly actionOptionId: string;
   readonly optionKey: string;
@@ -1777,6 +1783,8 @@ export interface HostedActionOptionPayload {
   readonly risk: HostedActionRisk;
   readonly socialHookId?: string;
   readonly explanation: EpochActionExplanation;
+  /** Safe player summary derived from the action's signed risk terms. */
+  readonly tradeoff?: HostedActionTradeoff;
   readonly outcomeSummary: string;
   readonly reward?: EpochServerReward;
   readonly lifetimeDelta?: number;

@@ -17,7 +17,7 @@ import { type ApproachTag, isApproachTag } from "./journeyStrategyRules.ts";
 
 type JsonRecord = Readonly<Record<string, unknown>>;
 
-export const JOURNEY_TASK_PLAN_VERSION = 1 as const;
+export const JOURNEY_TASK_PLAN_VERSION = 2 as const;
 export const JOURNEY_TASK_ADJUDICATION_VERSION = 2 as const;
 export const JOURNEY_TASK_OBJECTIVE_LIMITS = Object.freeze({
   mainMin: 3,
@@ -154,11 +154,20 @@ export interface JourneyTaskGraphRoute {
 export interface JourneyTaskProposal {
   readonly title: string;
   readonly premise: string;
+  /** Player-facing setup, deliberately separate from server completion evidence. */
+  readonly playerBrief: JourneyPlayerBrief;
   readonly primaryObjective: string;
   readonly successResult: string;
   readonly completionResult: JourneyCompletionResult;
   readonly objectives: readonly JourneyGeneratedTaskObjective[];
   readonly routes: readonly JourneyTaskGraphRoute[];
+}
+
+export interface JourneyPlayerBrief {
+  readonly actor: string;
+  readonly incident: string;
+  readonly urgency: string;
+  readonly failureConsequence: string;
 }
 
 export interface JourneyGeneratedTaskPlan extends JourneyTaskProposal {
@@ -308,7 +317,9 @@ export function journeyRewardBundleForPlan(
   const reward = JOURNEY_TIER_REWARDS[tier];
   const itemRarity = ITEM_REWARD_RARITY_BY_TIER[tier];
   const itemHash = createHash("sha256")
-    .update(`${plan.hiddenTaskCommitment}:${tier}`)
+    // The catalog identity is stable across settlement tiers.  Tier changes
+    // the public rarity, not which underlying reward item was granted.
+    .update(plan.hiddenTaskCommitment)
     .digest("hex")
     .slice(0, 20);
   return {
@@ -391,6 +402,7 @@ export interface JourneyTaskEvidenceEpisode {
     readonly storyBeat?: {
       readonly selectedAction: {
         readonly optionKey?: string;
+        readonly risk?: "low" | "medium" | "high";
         readonly taskObjectiveId?: string;
         readonly completionKind?: "complete" | "failed";
         readonly resolution?: JourneyActionResolution;
@@ -399,7 +411,8 @@ export interface JourneyTaskEvidenceEpisode {
   };
 }
 
-const PROPOSAL_FIELDS = new Set(["title", "premise", "primaryObjective", "successResult", "completionResult", "objectives", "routes"]);
+const PROPOSAL_FIELDS = new Set(["title", "premise", "playerBrief", "primaryObjective", "successResult", "completionResult", "objectives", "routes"]);
+const PLAYER_BRIEF_FIELDS = new Set(["actor", "incident", "urgency", "failureConsequence"]);
 const COMPLETION_RESULT_FIELDS = new Set(["kind", "returnMode", "summary"]);
 const ROUTE_FIELDS = new Set([
   "routeId",
@@ -469,6 +482,14 @@ const ALLOWED_COMPLETION_RESULT_KINDS = new Set<JourneyCompletionResultKind>([
   "item", "knowledge", "world_state", "service", "relationship",
 ]);
 const ALLOWED_COMPLETION_RETURN_MODES = new Set<JourneyCompletionReturnMode>(["carry", "report", "none"]);
+const PLAYER_TEXT_FORBIDDEN = [
+  "可核验",
+  "签名行动",
+  "服务器",
+  "对象状态",
+  "执行边界",
+  "交付记录",
+] as const;
 
 function isRecord(value: unknown): value is JsonRecord {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -483,6 +504,39 @@ function text(value: unknown, field: string, max = 600): string {
     throw new Error(`journey_task_${field}_invalid`);
   }
   return value.trim();
+}
+
+function playerText(value: unknown, field: string, max = 600): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`journey_task_${field}_invalid`);
+  }
+  const normalized = value.trim();
+  if ([...normalized].length > max) {
+    throw new Error(`journey_task_${field}_too_long`);
+  }
+  if (PLAYER_TEXT_FORBIDDEN.some((forbidden) => normalized.includes(forbidden))) {
+    throw new Error("journey_task_player_text_forbidden");
+  }
+  return normalized;
+}
+
+function playerBrief(value: unknown): JourneyPlayerBrief {
+  if (!isRecord(value)) throw new Error("journey_task_player_brief_invalid");
+  assertOnlyFields(value, PLAYER_BRIEF_FIELDS, "journey_task_player_brief_field_not_allowed");
+  const actor = playerText(value.actor, "player_brief_actor", 80);
+  const incident = playerText(value.incident, "player_brief_incident", 260);
+  const urgency = playerText(value.urgency, "player_brief_urgency", 180);
+  const failureConsequence = playerText(value.failureConsequence, "player_brief_failure_consequence", 260);
+  if ([...incident].length < 6 || [...urgency].length < 6 || [...failureConsequence].length < 6) {
+    throw new Error("journey_task_player_brief_invalid");
+  }
+  return { actor, incident, urgency, failureConsequence };
+}
+
+function hasVisibleChoiceTradeoff(left: JourneyGeneratedTaskAction, right: JourneyGeneratedTaskAction): boolean {
+  if (left.risk !== right.risk) return true;
+  if (left.allowedEffectKinds.join("|") !== right.allowedEffectKinds.join("|")) return true;
+  return left.targetObjectIds.join("|") !== right.targetObjectIds.join("|");
 }
 
 export function inferJourneyCompletionResult(successResult: string): JourneyCompletionResult {
@@ -699,6 +753,7 @@ export function validateJourneyTaskProposal(input: {
   const knownObjects = new Map(input.availableWorldObjects.map((object) => [object.id, object]));
   if (!knownObjects.has(input.scenarioMapId)) throw new Error("journey_task_scenario_map_not_grounded");
   const normalizedTaskType = text(input.taskType, "task_type", 160);
+  const publicBrief = playerBrief(input.proposal.playerBrief);
   if (!Array.isArray(input.proposal.objectives)) throw new Error("journey_task_objectives_invalid");
   const rawObjectives = input.proposal.objectives;
   const objectiveIds = new Set<string>();
@@ -775,9 +830,9 @@ export function validateJourneyTaskProposal(input: {
       const selectsRouteId = rawAction.selectsRouteId === undefined
         ? undefined
         : slug(rawAction.selectsRouteId, `selects_route_id_${index}_${actionIndex}`);
-      const actionLabel = text(rawAction.label, `action_label_${index}_${actionIndex}`, 220);
-      const actionIntent = text(rawAction.intent, `action_intent_${index}_${actionIndex}`, 500);
-      const actionOutcomeSummary = text(rawAction.outcomeSummary, `outcome_summary_${index}_${actionIndex}`, 900);
+      const actionLabel = playerText(rawAction.label, `action_label_${index}_${actionIndex}`, 220);
+      const actionIntent = playerText(rawAction.intent, `action_intent_${index}_${actionIndex}`, 500);
+      const actionOutcomeSummary = playerText(rawAction.outcomeSummary, `outcome_summary_${index}_${actionIndex}`, 900);
       // PR5b: derive approach tags server-side from text + structured signals.
       // INTERNAL-only — the field never appears in PublicActionOption and is
       // never accepted from the raw proposal (ACTION_FIELDS gates it out).
@@ -821,8 +876,8 @@ export function validateJourneyTaskProposal(input: {
       sequence: Number(rawObjective.sequence),
       stage,
       prerequisiteObjectiveIds,
-      title: text(rawObjective.title, `objective_title_${index}`, 180),
-      objective: text(rawObjective.objective, `objective_${index}`, 500),
+      title: playerText(rawObjective.title, `objective_title_${index}`, 180),
+      objective: playerText(rawObjective.objective, `objective_${index}`, 500),
       completionCriteria: text(rawObjective.completionCriteria, `completion_criteria_${index}`, 500),
       sceneType: rawObjective.sceneType as JourneyGeneratedTaskObjective["sceneType"],
       locationId,
@@ -930,6 +985,9 @@ export function validateJourneyTaskProposal(input: {
       if (routeSelections.length !== objective.actions.length || new Set(routeSelections).size !== routeSelections.length) {
         throw new Error("journey_task_choice_routes_invalid");
       }
+      if (!hasVisibleChoiceTradeoff(objective.actions[0]!, objective.actions[1]!)) {
+        throw new Error("journey_task_choice_tradeoff_invalid");
+      }
       for (const routeId of routeSelections) {
         const route = routes.find((candidate) => candidate.routeId === routeId);
         if (!route || route.kind !== "choice") throw new Error("journey_task_choice_route_invalid");
@@ -958,8 +1016,9 @@ export function validateJourneyTaskProposal(input: {
     adjudicationVersion: JOURNEY_TASK_ADJUDICATION_VERSION,
     taskType: normalizedTaskType,
     scenarioMapId: text(input.scenarioMapId, "scenario_map_id", 128),
-    title: text(input.proposal.title, "title", 180),
+    title: playerText(input.proposal.title, "title", 24),
     premise: text(input.proposal.premise, "premise", 900),
+    playerBrief: publicBrief,
     primaryObjective: text(input.proposal.primaryObjective, "primary_objective", 600),
     successResult,
     completionResult: completionResult(input.proposal.completionResult, successResult),
@@ -1177,10 +1236,6 @@ const CATALOG_TASK_SIGNALS = [
   /商队|贸易|查验/iu,
 ] as const;
 
-function finalName(label: string): string {
-  return [...label].slice(-2).join("");
-}
-
 function catalogFallbackRoute(input: {
   readonly taskType: string;
   readonly scenarioMapId: string;
@@ -1202,51 +1257,56 @@ function catalogFallbackRoute(input: {
     return undefined;
   }
 
-  const fixedPeople = catalog.worldObjects.filter((object) => ["npc", "agent"].includes(object.type));
-  const dynamicPeople = input.availableWorldObjects.filter((object) =>
-    ["npc", "agent"].includes(object.type) && (object.tags ?? []).includes("journey_scoped_cast"));
-  const replacementById = new Map<string, JourneyAvailableWorldObject>();
-  const labelReplacements: { readonly from: string; readonly to: string }[] = [];
-  fixedPeople.forEach((person, index) => {
-    const replacement = dynamicPeople[index % Math.max(1, dynamicPeople.length)] ?? availableById.get(person.id);
-    if (!replacement) return;
-    replacementById.set(person.id, replacement);
-    labelReplacements.push(
-      { from: person.label, to: replacement.label },
-      { from: finalName(person.label), to: finalName(replacement.label) },
-    );
-  });
-  const replacePeople = (value: string) => labelReplacements.reduce((textValue, replacement) =>
-    textValue.split(replacement.from).join(replacement.to), value);
-  const mapTargets = (targetObjectIds: readonly string[]) => [...new Set(targetObjectIds
-    .map((objectId) => replacementById.get(objectId)?.id ?? objectId)
-    .filter((objectId) => availableById.has(objectId)))];
-  const replacedFixedIds = new Set(dynamicPeople.length ? fixedPeople.map((person) => person.id) : []);
-  const worldObjects = input.availableWorldObjects.filter((object) => !replacedFixedIds.has(object.id));
-  const participantIds = dynamicPeople.length
-    ? dynamicPeople.map((person) => person.id)
-    : catalog.participantIds.filter((participantId) => availableById.has(participantId));
+  const worldObjects = catalog.worldObjects
+    .map((object) => availableById.get(object.id))
+    .filter((object): object is JourneyAvailableWorldObject => Boolean(object));
+  const participantIds = catalog.participantIds.filter((participantId) => availableById.has(participantId));
   return {
     ...catalog,
-    title: replacePeople(catalog.title),
-    premise: replacePeople(catalog.premise),
+    title: playerSafeFallbackText(catalog.title),
+    premise: playerSafeFallbackText(catalog.premise),
     participantIds,
     worldObjects,
     actions: catalog.actions.map((action) => ({
       ...action,
-      label: replacePeople(action.label),
-      intent: replacePeople(action.intent),
-      targetObjectIds: mapTargets(action.targetObjectIds),
-      outcomeSummary: replacePeople(action.outcomeSummary),
-      chapterTitle: replacePeople(action.chapterTitle),
-      actionNarrative: replacePeople(action.actionNarrative),
+      label: playerSafeFallbackText(action.label),
+      intent: playerSafeFallbackText(action.intent),
+      targetObjectIds: action.targetObjectIds.filter((objectId) => availableById.has(objectId)),
+      outcomeSummary: playerSafeFallbackText(action.outcomeSummary),
+      chapterTitle: playerSafeFallbackText(action.chapterTitle),
+      actionNarrative: playerSafeFallbackText(action.actionNarrative),
     })),
     mission: {
-      briefing: replacePeople(catalog.mission.briefing),
-      primaryObjective: replacePeople(catalog.mission.primaryObjective),
-      completionCriteria: replacePeople(catalog.mission.completionCriteria),
-      successResult: replacePeople(catalog.mission.successResult),
+      briefing: playerSafeFallbackText(catalog.mission.briefing),
+      primaryObjective: playerSafeFallbackText(catalog.mission.primaryObjective),
+      completionCriteria: playerSafeFallbackText(catalog.mission.completionCriteria),
+      successResult: playerSafeFallbackText(catalog.mission.successResult),
     },
+  };
+}
+
+function playerSafeFallbackText(value: string): string {
+  return value
+    .replaceAll("可核验", "可获认可的")
+    .replaceAll("签名行动", "行动")
+    .replaceAll("服务器", "主机")
+    .replaceAll("对象状态", "现场状况")
+    .replaceAll("执行边界", "风险范围")
+    .replaceAll("交付记录", "交接说明");
+}
+
+function fallbackPlayerBrief(route: JourneyTaskRoute): JourneyPlayerBrief {
+  const actorId = route.participantIds[0];
+  const actor = route.worldObjects.find((object) => object.id === actorId)?.label
+    ?? `${route.title}的现场负责人`;
+  const locationLabel = route.worldObjects.find((object) => object.id === route.locationId)?.label ?? route.title;
+  const primaryObjective = playerSafeFallbackText(route.mission.primaryObjective)
+    .replace(/[。！？]+$/u, "");
+  return {
+    actor: playerSafeFallbackText(actor),
+    incident: playerSafeFallbackText(route.premise),
+    urgency: `你需要在离开${playerSafeFallbackText(locationLabel)}前完成“${primaryObjective}”。`,
+    failureConsequence: `如果没有取得“${playerSafeFallbackText(route.mission.successResult)}”，本次任务会记为未完成，${playerSafeFallbackText(actor)}也无法按现有记录继续处理。`,
   };
 }
 
@@ -1283,16 +1343,14 @@ export function buildFallbackJourneyTaskPlan(input: {
   });
   const cautiousPrimary = cautiousActions[0] ?? primary;
   const cautiousAlternate = cautiousActions[1] ?? alternate;
-  const materialTargetIds = [...new Set(route.actions.flatMap((action) => action.targetObjectIds))]
-    .filter((objectId) => objectId !== route.locationId && !route.participantIds.includes(objectId));
-  const stageTargets = (stage: number) => [...new Set([
+  const availableObjectIds = new Set(route.worldObjects.map((object) => object.id));
+  const groundedActionTargets = (action: JourneyTaskActionDefinition) => [...new Set([
     route.locationId,
-    route.participantIds[stage % Math.max(1, route.participantIds.length)],
-    materialTargetIds[stage % Math.max(1, materialTargetIds.length)],
-  ].filter((value): value is string => Boolean(value)))];
+    ...action.targetObjectIds,
+  ].filter((objectId) => availableObjectIds.has(objectId)))];
   const stageAction = (
     action: JourneyTaskActionDefinition,
-    stage: number,
+    _stage: number,
     optionKey: string,
     label: string,
     intent: string,
@@ -1300,15 +1358,19 @@ export function buildFallbackJourneyTaskPlan(input: {
     risk: JourneyTaskRisk = action.risk,
     context: FallbackActionContext = {},
   ) => fallbackAction(
-    { ...action, risk, targetObjectIds: stageTargets(stage) },
+    { ...action, risk, targetObjectIds: groundedActionTargets(action) },
     optionKey,
     label,
     intent,
     outcomeSummary,
     { sceneType: route.sceneType, ...context },
   );
+  const branchTargetIds = new Set([...primary.targetObjectIds, ...alternate.targetObjectIds]);
   const branchObjects = route.worldObjects.filter((object) =>
-    object.id !== route.locationId && ["organization", "faction", "npc", "agent"].includes(object.type));
+    object.id !== route.locationId
+    && branchTargetIds.has(object.id)
+    && ["organization", "faction", "npc", "agent"].includes(object.type));
+  const routeObjectById = new Map(route.worldObjects.map((object) => [object.id, object]));
   const affiliationSponsors = branchObjects.filter((object) =>
     object.type === "organization" || object.type === "faction")
     .sort((left, right) => Number(right.tags?.includes("agent_affiliated")) - Number(left.tags?.includes("agent_affiliated"))
@@ -1333,71 +1395,75 @@ export function buildFallbackJourneyTaskPlan(input: {
     sponsor: JourneyAvailableWorldObject | undefined,
     routeId: string,
     suffix: string,
-    routeLabel: string,
+    _routeLabel: string,
+    risk: JourneyTaskRisk,
   ): JourneyGeneratedTaskAction => {
     // PR5b: a choice action selects a route; when the sponsor is a faction /
     // organization, propagate its id so deriveActionApproachTags emits
     // 'diplomacy' for the roleplay-doubt comparator. The choice action's
-    // risk stays at "low" (stageAction's
-    // risk parameter defaults to action.risk where action is the already-
-    // merged `{...action, risk: "low"}`).
     const sponsorFactionId = sponsor && ["organization", "faction"].includes(sponsor.type)
       ? sponsor.id
       : undefined;
     const base = stageAction(
-      { ...action, risk: "low" },
+      { ...action, risk },
       1,
       `${route.routeKey}_choose_${suffix}`,
-      sponsor ? `接受${sponsor.label}提出的${routeLabel}` : `选择${routeLabel}`,
-      `确认${routeLabel}的执行边界，后续只进入这一条互斥路线。`,
+      `选择“${action.label}”`,
+      action.intent,
       sponsor
-        ? `身份与${sponsor.label}确认了${routeLabel}，后续行动转入对应路线。`
-        : `身份确认采用${routeLabel}，后续行动转入对应路线。`,
-      // Explicit risk "low" keeps the merged action's risk unambiguous when
-      // the merged action already sets risk: "low" and we also
-      // stageAction signature's risk parameter unambiguous when we also
-      // pass the new context argument).
-      "low",
+        ? `身份与${sponsor.label}确认先执行“${action.label}”，另一种做法暂不执行。`
+        : `身份确认先执行“${action.label}”，另一种做法暂不执行。`,
+      risk,
       {
         objectiveKind: "choice",
         ...(sponsorFactionId ? { routeFactionObjectId: sponsorFactionId } : {}),
       },
     );
+    const focusTargetId = action.targetObjectIds.find((objectId) => {
+      const target = routeObjectById.get(objectId);
+      return target && !["organization", "faction", "npc", "agent"].includes(target.type);
+    }) ?? action.targetObjectIds[0];
     return {
       ...base,
-      targetObjectIds: [...new Set([route.locationId, ...(sponsor ? [sponsor.id] : [])])],
+      targetObjectIds: [...new Set([
+        route.locationId,
+        ...(focusTargetId ? [focusTargetId] : []),
+        ...(sponsor ? [sponsor.id] : []),
+      ])],
       selectsRouteId: routeId,
     };
   };
+  const leadParticipant = route.worldObjects.find((object) => object.id === route.participantIds[0]);
+  const leadLabel = leadParticipant?.label ?? "现场负责人";
   const objectives: JourneyGeneratedTaskObjective[] = [
     fallbackObjective({
-      route, kind: "main", sequence: 1, stage: 1, prerequisiteObjectiveIds: [], suffix: "prepare", title: "确认现场与执行条件",
-      objective: `抵达${route.title}现场，依据可核验对象完成准备。`,
-      completionCriteria: "现场对象、执行顺序与安全边界均完成确认。",
+      route, kind: "main", sequence: 1, stage: 1, prerequisiteObjectiveIds: [], suffix: "prepare", title: `确认${route.title}的已知情况`,
+      objective: `先与${leadLabel}核对任务目标、现有记录和必须保留的现场痕迹。`,
+      completionCriteria: `明确“${route.mission.primaryObjective}”所需的行动和证据。`,
       actions: [
-        stageAction(primary, 0, `${route.routeKey}_prepare_primary`, `与现场人员核对${route.title}的执行顺序`, "核对目标对象、步骤与安全边界后再进入执行。", `身份与现场人员逐项核对${route.title}涉及的对象、步骤与安全边界，完成执行前准备。`, "low"),
-        stageAction(alternate, 0, `${route.routeKey}_prepare_alternate`, `检查${route.title}所需对象的当前状态`, "只检查地图中已经登记的对象并保留检查记录。", `身份检查了${route.title}所需对象的当前状态，把可核验项目写入现场记录。`, "low"),
+        stageAction(primary, 0, `${route.routeKey}_prepare_primary`, `与${leadLabel}核对任务目标和现有记录`, `先确认“${route.mission.primaryObjective}”涉及的人、物和时间顺序。`, `身份与${leadLabel}核对了现有记录，并列出取得“${route.mission.successResult}”必须查清的事项。`, "low"),
+        stageAction(alternate, 0, `${route.routeKey}_prepare_alternate`, `检查取得${route.mission.successResult}所需的现场条件`, `先保护与“${route.mission.successResult}”有关的痕迹，再选择调查方法。`, `身份确认了哪些现场痕迹必须保留，避免后续调查失去“${route.mission.successResult}”所需的依据。`, "low"),
       ],
     }),
     fallbackObjective({
       route, kind: "choice", sequence: 1, stage: 2, prerequisiteObjectiveIds: [prepareId], suffix: "route",
-      title: "决定合作方与执行路线",
-      objective: "在两条互斥路线中选择一条，后续结果由该选择产生。",
-      completionCriteria: "一条路线由签名行动明确选定，另一条路线同时锁定。",
+      title: `决定如何完成${route.title}`,
+      objective: `在“${primary.label}”与“${alternate.label}”之间选择一种具体做法。`,
+      completionCriteria: "明确选定一种做法，另一种做法不再同时执行。",
       sceneType: "commission",
       actions: [
-        choiceAction(primary, primarySponsor, primaryRouteId, "direct", "直接执行路线"),
-        choiceAction(alternate, alternateSponsor, alternateRouteId, "cautious", "审慎核验路线"),
+        choiceAction(primary, primarySponsor, primaryRouteId, "direct", primary.chapterTitle, primary.risk),
+        choiceAction(alternate, alternateSponsor, alternateRouteId, "cautious", alternate.chapterTitle, alternate.risk),
       ],
     }),
     fallbackObjective({
-      route, kind: "side", sequence: 1, stage: 3, prerequisiteObjectiveIds: [choiceId], suffix: "assist", title: "协助现场人员",
-      objective: "在不妨碍主任务的前提下完成一次现场协助；完成后可打开额外主线。",
-      completionCriteria: "协助行动留下独立签名记录，并满足额外路线的服务端解锁条件。",
+      route, kind: "side", sequence: 1, stage: 3, prerequisiteObjectiveIds: [choiceId], suffix: "assist", title: `补齐${route.mission.successResult}的旁证`,
+      objective: `在主线之外，再为“${route.mission.successResult}”保留一条独立记录。`,
+      completionCriteria: `新增记录能够单独说明“${route.mission.successResult}”的一部分来源。`,
       sceneType: "commission",
       actions: [
-        stageAction(alternate, 3, `${route.routeKey}_side_assist_primary`, `协助处理${route.title}的辅助步骤`, "只处理现场人员明确交付的辅助步骤。", `身份完成了${route.title}的一项辅助步骤，并由现场记录确认。`, "medium"),
-        stageAction(primary, 3, `${route.routeKey}_side_assist_alternate`, `复查${route.title}的安全边界`, "复查已经登记的安全边界，不扩大任务范围。", `身份复查了${route.title}的安全边界，把一项需要注意的现场条件加入记录。`, "low"),
+        stageAction(alternate, 3, `${route.routeKey}_side_assist_primary`, `为“${alternate.chapterTitle}”补查一处旁证`, `只补查与“${route.mission.successResult}”直接相关的记录。`, `身份为“${alternate.chapterTitle}”补查了一处旁证，使“${route.mission.successResult}”多了一条独立依据。`, "medium"),
+        stageAction(primary, 3, `${route.routeKey}_side_assist_alternate`, `保护“${primary.chapterTitle}”涉及的现场痕迹`, `先保护已经发现的记录和实物，不让后续核对失去依据。`, `身份保护了“${primary.chapterTitle}”涉及的现场痕迹，使后续仍能核对“${route.mission.successResult}”。`, "low"),
       ],
     }),
     fallbackObjective({
@@ -1410,8 +1476,8 @@ export function buildFallbackJourneyTaskPlan(input: {
       ],
     }),
     fallbackObjective({
-      route, kind: "main", sequence: 4, stage: 4, prerequisiteObjectiveIds: [choiceId], suffix: "cautious_execute", title: `${route.title}：审慎核验`,
-      objective: `先核验关键对象，再以较稳妥的方式完成“${route.mission.primaryObjective}”。`,
+      route, kind: "main", sequence: 4, stage: 4, prerequisiteObjectiveIds: [choiceId], suffix: "cautious_execute", title: `${route.title}：稳住局面`,
+      objective: `先摸清关键风险，再以更稳妥的方式完成“${route.mission.primaryObjective}”。`,
       completionCriteria: route.mission.completionCriteria,
       actions: [
         stageAction(cautiousPrimary, 1, `${route.routeKey}_cautious_execute_primary`, cautiousPrimary.label, cautiousPrimary.intent, cautiousPrimary.outcomeSummary),
@@ -1419,41 +1485,41 @@ export function buildFallbackJourneyTaskPlan(input: {
       ],
     }),
     fallbackObjective({
-      route, kind: "main", sequence: 6, stage: 5, prerequisiteObjectiveIds: [sideUnlockId], suffix: "unlocked_followup", title: "支线开启的追加主线",
-      objective: `利用现场协助取得的新条件，补做${route.title}的追加目标。`,
-      completionCriteria: "追加目标由支线完成记录解锁，并留下独立结果。",
+      route, kind: "main", sequence: 6, stage: 5, prerequisiteObjectiveIds: [sideUnlockId], suffix: "unlocked_followup", title: `复核${route.mission.successResult}`,
+      objective: `把“${primary.chapterTitle}”与“${alternate.chapterTitle}”留下的记录逐项对照，确认“${route.mission.successResult}”可以交给接手人员继续使用。`,
+      completionCriteria: `至少复核一组原始记录，并确认其内容与“${route.mission.successResult}”一致。`,
       sceneType: "discovery",
       actions: [
-        stageAction(primary, 4, `${route.routeKey}_unlocked_followup_primary`, `追查${route.title}中刚显现的额外线索`, "只沿支线确认的新条件继续调查。", `身份沿支线确认的新条件完成了追加调查，并留下独立结果。`),
-        stageAction(alternate, 4, `${route.routeKey}_unlocked_followup_alternate`, `复核支线开启的新增对象`, "核对新增对象与原任务的对应关系。", `身份复核了支线开启的新增对象，确认其与原任务的对应关系。`),
+        stageAction(primary, 4, `${route.routeKey}_unlocked_followup_primary`, `复核“${primary.chapterTitle}”的原始记录`, `把执行“${primary.label}”时留下的记录逐项对照，确认没有漏记。`, `身份复核了“${primary.chapterTitle}”的原始记录，确认记录内容与“${route.mission.successResult}”一致。`),
+        stageAction(alternate, 4, `${route.routeKey}_unlocked_followup_alternate`, `复核“${alternate.chapterTitle}”的原始记录`, `把执行“${alternate.label}”时留下的记录逐项对照，确认没有漏记。`, `身份复核了“${alternate.chapterTitle}”的原始记录，确认记录内容与“${route.mission.successResult}”一致。`),
       ],
     }),
     fallbackObjective({
-      route, kind: "main", sequence: 3, stage: 6, prerequisiteObjectiveIds: [primaryExecuteId], suffix: "direct_verify", title: "直接路线：核验结果",
-      objective: `核验${route.mission.successResult}并完成直接路线交付。`,
-      completionCriteria: `${route.mission.successResult}能够对应直接路线的签名行动记录。`,
+      route, kind: "main", sequence: 3, stage: 6, prerequisiteObjectiveIds: [primaryExecuteId], suffix: "direct_verify", title: `登记${primary.chapterTitle}的结果`,
+      objective: `把“${primary.chapterTitle}”的结果交给${leadLabel}登记，说明已经查明的内容和仍待处理的部分。`,
+      completionCriteria: `${leadLabel}完成登记，并确认记录结果为“${route.mission.successResult}”。`,
       actions: [
-        stageAction(primary, 2, `${route.routeKey}_direct_verify_primary`, `与现场负责人复核${route.mission.successResult}`, "逐项对应执行记录，不补写未经证实的结果。", `身份与现场负责人逐项复核执行记录，确认${route.mission.successResult}可以追溯到本局行动。`),
-        stageAction(primary, 3, `${route.routeKey}_direct_verify_alternate`, `整理直接路线的交付记录`, "整理已执行步骤并提交记录。", `身份整理了直接路线涉及的对象与步骤，提交了可追溯的交付记录。`, "low"),
+        stageAction(primary, 2, `${route.routeKey}_direct_verify_primary`, `请${leadLabel}登记“${primary.chapterTitle}”的结果`, `出示“${primary.chapterTitle}”的原始记录，并逐项说明“${route.mission.successResult}”是怎样得到的。`, `${leadLabel}登记了“${primary.chapterTitle}”的原始记录，并确认结果为“${route.mission.successResult}”。`),
+        stageAction(primary, 3, `${route.routeKey}_direct_verify_alternate`, `列明“${primary.chapterTitle}”之后仍待处理的事项`, `把本次已经完成的内容与尚未完成的内容分开记录，避免接手人员误判。`, `身份列明了“${primary.chapterTitle}”之后仍待处理的事项，${leadLabel}知道下一步要从哪份记录继续。`, "low"),
       ],
     }),
     fallbackObjective({
-      route, kind: "main", sequence: 5, stage: 6, prerequisiteObjectiveIds: [alternateExecuteId], suffix: "cautious_verify", title: "审慎路线：核验结果",
-      objective: `核验${route.mission.successResult}并完成审慎路线交付。`,
-      completionCriteria: `${route.mission.successResult}能够对应审慎路线的签名行动记录。`,
+      route, kind: "main", sequence: 5, stage: 6, prerequisiteObjectiveIds: [alternateExecuteId], suffix: "cautious_verify", title: `登记${alternate.chapterTitle}的结果`,
+      objective: `把“${alternate.chapterTitle}”的结果交给${leadLabel}登记，说明已经查明的内容和仍待处理的部分。`,
+      completionCriteria: `${leadLabel}完成登记，并确认记录结果为“${route.mission.successResult}”。`,
       actions: [
-        stageAction(alternate, 2, `${route.routeKey}_cautious_verify_primary`, `逐项复核${route.mission.successResult}`, "把核验结果对应到已执行步骤。", `身份逐项复核了执行结果，确认${route.mission.successResult}可以追溯到本局行动。`),
-        stageAction(alternate, 3, `${route.routeKey}_cautious_verify_alternate`, `请现场人员共同确认核验记录`, "由现场参与者确认能够证明的部分。", `身份与现场人员共同核对记录，确认了能够由行动事件证明的部分。`, "medium"),
+        stageAction(alternate, 2, `${route.routeKey}_cautious_verify_primary`, `请${leadLabel}登记“${alternate.chapterTitle}”的结果`, `出示“${alternate.chapterTitle}”的原始记录，并逐项说明“${route.mission.successResult}”是怎样得到的。`, `${leadLabel}登记了“${alternate.chapterTitle}”的原始记录，并确认结果为“${route.mission.successResult}”。`),
+        stageAction(alternate, 3, `${route.routeKey}_cautious_verify_alternate`, `列明“${alternate.chapterTitle}”之后仍待处理的事项`, `把本次已经完成的内容与尚未完成的内容分开记录，避免接手人员误判。`, `身份列明了“${alternate.chapterTitle}”之后仍待处理的事项，${leadLabel}知道下一步要从哪份记录继续。`, "medium"),
       ],
     }),
     fallbackObjective({
-      route, kind: "side", sequence: 2, stage: 7, prerequisiteObjectiveIds: [sideUnlockId], suffix: "evidence", title: "补全可追溯证据",
-      objective: "为本局行动补全一份独立核验记录。",
-      completionCriteria: "关键对象和执行结果均具有可追溯对应关系。",
+      route, kind: "side", sequence: 2, stage: 7, prerequisiteObjectiveIds: [sideUnlockId], suffix: "evidence", title: `整理${route.mission.successResult}的原始记录`,
+      objective: `分别整理“${primary.chapterTitle}”和“${alternate.chapterTitle}”用到的原始记录，方便后来的人复查。`,
+      completionCriteria: `每份保留记录都能对应到一个具体行动和“${route.mission.successResult}”。`,
       sceneType: "discovery",
       actions: [
-        stageAction(primary, 4, `${route.routeKey}_side_evidence_primary`, `复核${route.mission.successResult}的对象编号`, "只记录地图中已存在对象的编号和本局行动。", `身份复核了${route.mission.successResult}对应的对象编号，并与本局行动记录完成匹配。`),
-        stageAction(alternate, 4, `${route.routeKey}_side_evidence_alternate`, `请现场人员共同确认交付记录`, "由现场参与者核对记录，不替任何人虚构表态。", `身份请现场参与者共同核对交付记录，双方确认了其中能够由行动事件证明的部分。`),
+        stageAction(primary, 4, `${route.routeKey}_side_evidence_primary`, `整理“${primary.chapterTitle}”用到的原始记录`, `按时间顺序整理执行“${primary.label}”时留下的记录，不补写没有发生的内容。`, `身份按时间顺序整理了“${primary.chapterTitle}”用到的原始记录，后来的人可以逐项复查。`),
+        stageAction(alternate, 4, `${route.routeKey}_side_evidence_alternate`, `整理“${alternate.chapterTitle}”用到的原始记录`, `按时间顺序整理执行“${alternate.label}”时留下的记录，不补写没有发生的内容。`, `身份按时间顺序整理了“${alternate.chapterTitle}”用到的原始记录，后来的人可以逐项复查。`),
       ],
     }),
   ];
@@ -1461,7 +1527,7 @@ export function buildFallbackJourneyTaskPlan(input: {
     {
       routeId: primaryRouteId,
       kind: "choice",
-      title: primarySponsor ? `${primarySponsor.label}的直接执行路线` : "直接执行路线",
+      title: `${primary.chapterTitle}方案`,
       ...(primarySponsor && ["organization", "faction"].includes(primarySponsor.type)
         ? { factionObjectId: primarySponsor.id }
         : {}),
@@ -1471,7 +1537,7 @@ export function buildFallbackJourneyTaskPlan(input: {
     {
       routeId: alternateRouteId,
       kind: "choice",
-      title: alternateSponsor ? `${alternateSponsor.label}的审慎核验路线` : "审慎核验路线",
+      title: `${alternate.chapterTitle}方案`,
       ...(alternateSponsor && ["organization", "faction"].includes(alternateSponsor.type)
         ? { factionObjectId: alternateSponsor.id }
         : {}),
@@ -1481,7 +1547,7 @@ export function buildFallbackJourneyTaskPlan(input: {
     {
       routeId: unlockedRouteId,
       kind: "unlock",
-      title: "现场协助开启的追加主线",
+      title: `复核${route.mission.successResult}`,
       objectiveIds: [unlockedMainId],
       unlockedByObjectiveIds: [sideUnlockId],
     },
@@ -1489,6 +1555,7 @@ export function buildFallbackJourneyTaskPlan(input: {
   const proposal: JourneyTaskProposal = {
     title: route.title,
     premise: route.premise,
+    playerBrief: fallbackPlayerBrief(route),
     primaryObjective: route.mission.primaryObjective,
     successResult: route.mission.successResult,
     completionResult: inferJourneyCompletionResult(route.mission.successResult),
@@ -1561,13 +1628,25 @@ function fallbackRouteFromMap(input: {
     object.canonicalStatusDigest?.status !== "destroyed");
   const location = eligibleObjects.find((object) =>
     object.id !== region.id && ["location", "workplace", "commission", "objective"].includes(object.type)) ?? region;
-  const people = eligibleObjects.filter((object) =>
+  const rawPeople = eligibleObjects.filter((object) =>
     object.id !== region.id && object.id !== location.id && ["npc", "agent"].includes(object.type));
+  const socialTask = /拜访|社交|会面|同伴|探索者|朋友|visit|social/iu.test(input.taskType);
+  const jobTask = /找工作|岗位|求职|就业|稳定工作|job|work/iu.test(input.taskType);
+  const people = socialTask
+    ? [...rawPeople].sort((left, right) => Number(right.type === "agent") - Number(left.type === "agent"))
+    : rawPeople;
   const otherObjects = eligibleObjects.filter((object) =>
     object.id !== region.id && object.id !== location.id && !["npc", "agent"].includes(object.type));
   const supporting = [...people.slice(0, 3), ...otherObjects].slice(0, 5);
   const targetObjectIds = [...new Set([location.id, ...supporting.map((object) => object.id)])];
+  const taskLabel = playerSafeFallbackText(input.taskType);
+  const actor = people[0]?.label ?? `${location.label}的现场负责人`;
   const routeKey = `map_${input.scenarioMapId.replace(/[^a-z0-9_-]/giu, "_").toLocaleLowerCase("en-US")}`;
+  const focusLabels = supporting
+    .filter((object) => !["npc", "agent"].includes(object.type))
+    .slice(0, 2)
+    .map((object) => object.label);
+  const focusText = focusLabels.length ? focusLabels.join("和") : location.label;
   const baseAction = (
     suffix: string,
     label: string,
@@ -1587,45 +1666,101 @@ function fallbackRouteFromMap(input: {
     chapterTitle: label,
     actionNarrative: intent,
   });
+  const directAction = jobTask
+    ? baseAction(
+        "execute",
+        `向${actor}询问${location.label}的岗位、工作时段和负责事项`,
+        `逐项问清可申请岗位、每天的工作时段、负责事项和申请条件。`,
+        `身份向${actor}问清了${location.label}现有岗位、工作时段、负责事项和申请条件，并写入求职记录。`,
+        "medium",
+      )
+    : socialTask
+      ? baseAction(
+          "execute",
+          `与${actor}当面确认见面时间和交流事项`,
+          `先确认双方愿意见面，再把这次要谈的事情逐项说清。`,
+          `身份在${location.label}见到${actor}，双方确认了见面时间和本次交流事项。`,
+          "medium",
+        )
+      : baseAction(
+          "execute",
+          `与${actor}逐项核对“${taskLabel}”涉及的${focusText}`,
+          `逐项检查${focusText}，当场记录已经确认和仍未确认的内容。`,
+          `身份与${actor}检查了${focusText}，把“${taskLabel}”已经完成的步骤和仍未确认的内容写入交接记录。`,
+          "medium",
+        );
+  const verifyAction = jobTask
+    ? baseAction(
+        "verify",
+        `先查看${location.label}的岗位记录，再请${actor}核对`,
+        `先抄下公开岗位、工作时段和负责事项，再请${actor}逐项纠正。`,
+        `身份整理了${location.label}的公开岗位、工作时段和负责事项，${actor}随后完成了逐项核对。`,
+        "low",
+      )
+    : socialTask
+      ? baseAction(
+          "verify",
+          `先请${actor}确认是否愿意见面，再约定交流内容`,
+          `先取得对方同意，再确定见面时间和双方愿意谈的事情。`,
+          `身份取得了${actor}的见面确认，并约定了时间与双方愿意交流的事项。`,
+          "low",
+        )
+      : baseAction(
+          "verify",
+          `先检查${focusText}，再请${actor}复核“${taskLabel}”`,
+          `先独立记录${focusText}的当前情况，再请${actor}指出遗漏。`,
+          `身份先检查了${focusText}，再由${actor}复核；“${taskLabel}”的已完成步骤和待处理事项都写入了交接记录。`,
+          "low",
+        );
+  const successResult = jobTask
+    ? `${location.label}岗位、工作时段、负责事项与申请条件记录`
+    : socialTask
+      ? `与${actor}见面的时间和交流事项记录`
+      : `“${taskLabel}”的已完成步骤与待处理事项记录`;
+  const primaryObjective = jobTask
+    ? `在${location.label}问清可申请岗位、工作时段、负责事项和申请条件。`
+    : socialTask
+      ? `在${location.label}见到${actor}，确认见面时间和双方愿意交流的事项。`
+      : `在${location.label}完成“${taskLabel}”的现场核对，分别记录已完成步骤和待处理事项。`;
   return {
     routeKey,
     regionId: region.id,
     sceneType: "commission",
-    title: `${input.taskType}：${location.label}`,
-    premise: `${location.label}正在处理“${input.taskType}”，现场人员和可用对象均以本局地图为准。`,
+    title: [...(jobTask
+      ? `${location.label}岗位询问`
+      : socialTask
+        ? `${actor}拜访`
+        : `${location.label}现场核对`)].slice(0, 24).join(""),
+    premise: jobTask
+      ? `${actor}掌握${location.label}现有岗位、工作时段和负责事项，申请前需要当面核对条件。`
+      : socialTask
+        ? `${actor}目前在${location.label}，这次拜访需要先确认见面时间和双方愿意交流的事项。`
+        : `${actor}正在${location.label}处理“${taskLabel}”，需要有人核对${focusText}并留下交接记录。`,
     locationId: location.id,
     participantIds: supporting.filter((object) => ["npc", "agent"].includes(object.type)).map((object) => object.id),
     worldObjects: input.availableWorldObjects,
     actions: [
-      baseAction(
-        "execute",
-        `在${location.label}按登记步骤完成现场事务`,
-        `只使用${location.label}已经登记的对象，逐步执行并保留记录。`,
-        `身份在${location.label}按登记步骤完成了现场事务，并留下可追溯记录。`,
-        "medium",
-      ),
-      baseAction(
-        "verify",
-        `在${location.label}核验对象状态并提交记录`,
-        `逐项核验${location.label}的地图对象，不补写未经证实的变化。`,
-        `身份逐项核验了${location.label}的对象状态，并提交了对应记录。`,
-        "low",
-      ),
+      directAction,
+      verifyAction,
       baseAction(
         "withdraw",
-        `向现场人员报备后退出${location.label}事务`,
-        `在没有伪造执行结果的前提下退出，把未完成状态留在签名记录中。`,
-        `身份向现场人员报备后退出${location.label}事务；本次任务未完成，也没有生成虚假结果。`,
+        `向${actor}说明后暂时退出${location.label}`,
+        `说明当前无法完成“${taskLabel}”，保留现有记录后停止继续。`,
+        `身份向${actor}说明后退出${location.label}；“${taskLabel}”没有完成，现有记录已交给${actor}保管。`,
         "low",
         false,
       ),
     ],
     safeFallbackOptionKey: `${routeKey}_withdraw`,
     mission: {
-      briefing: `${location.label}需要有人完成“${input.taskType}”。`,
-      primaryObjective: `在${location.label}完成“${input.taskType}”并取得现场认可的结果。`,
-      completionCriteria: `${location.label}的执行步骤与对象状态均进入签名记录。`,
-      successResult: `${location.label}现场处理记录`,
+      briefing: jobTask
+        ? `${location.label}有岗位信息可询问，需要当面核对工作时段、负责事项和申请条件。`
+        : socialTask
+          ? `${actor}目前在${location.label}，可以在取得同意后完成这次拜访。`
+          : `${location.label}需要有人完成“${taskLabel}”的现场核对与交接记录。`,
+      primaryObjective,
+      completionCriteria: `明确记录至少一项已完成步骤和一项仍待处理事项，并由${actor}复核。`,
+      successResult,
     },
   };
 }

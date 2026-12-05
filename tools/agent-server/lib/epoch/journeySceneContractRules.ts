@@ -131,8 +131,7 @@ export interface JourneySceneContract {
     readonly kind: "main" | "side" | "choice";
     readonly title: string;
     readonly objective: string;
-    readonly completionCriteria: string;
-    /** PR5c additive. Hidden prerequisite object ids for this objective. INTERNAL-only. */
+    /** Server-only prerequisite data used while promoting world consequences. */
     readonly hiddenPrerequisiteObjectIds?: readonly string[];
   };
 }
@@ -273,9 +272,16 @@ export function journeySceneHostedActionOptions(
       && riskTerms.exceptionalSuccessReward.amount !== riskTerms.successReward?.amount
       ? `，卓越成功可得金币 ${riskTerms.exceptionalSuccessReward.amount}`
       : "";
-    const hiddenAdjudicationHint = action.risk === "high"
-      ? "高风险会由服务端隐藏结算；携带或绑定的道具、装备、可用资源、身份状态和前序准备都可能改善判定，但客户端不会看到具体计算过程。"
-      : "服务端会隐藏计算身份状态、资源、道具装备与前序准备；客户端只看到风险等级、成本和可验证收益。";
+    const costs = riskTerms.resourceCost
+      ? [costText]
+      : ["不额外消耗体力或专注"];
+    const expectedBenefits = [
+      hostedActionOutcome(contract, action.optionKey),
+      riskTerms.successReward ? successText : "完成会推进当前任务，但没有额外金币报酬",
+    ];
+    const possibleLosses = riskTerms.resourceCost
+      ? [`行动失败仍会消耗${riskTerms.resourceCost.resourceId === "stamina" ? "体力" : "专注"}，且不发放风险报酬`]
+      : ["行动失败不发放额外风险报酬"];
     return {
       actionOptionId: action.actionOptionId,
       optionKey: action.optionKey,
@@ -284,14 +290,15 @@ export function journeySceneHostedActionOptions(
       explanation: {
         brief: action.intent,
         trigger: contract.premise,
-        choiceReason: `服务器合同签发的具体行动是“${action.label}”，目标和前置事实不可由客户端改写。`,
+        choiceReason: `你选择的是“${action.label}”；代价和收益已经在行动开始前写清。`,
         rejectedAlternatives: [
-          "不采用客户端自行声明的结果、奖励或世界事实。",
-          "不执行合同允许效果之外的状态变更。",
+          "不会把还没发生的结果算进奖励。",
+          "不会把别的路线的后果混进这次选择。",
         ],
-        risk: `${action.risk === "low" ? "低" : action.risk === "medium" ? "中" : "高"}风险；服务器只按签名合同结算。${hiddenAdjudicationHint}`,
-        expectedBenefit: `${hostedActionOutcome(contract, action.optionKey)} 风险条款：${costText}；${successText}${exceptionalText}；失败不发放风险报酬。`,
+        risk: `${action.risk === "low" ? "低" : action.risk === "medium" ? "中" : "高"}风险；${costText}。`,
+        expectedBenefit: `${hostedActionOutcome(contract, action.optionKey)} ${successText}${exceptionalText}；失败不发放风险报酬。`,
       },
+      tradeoff: { costs, expectedBenefits, possibleLosses },
       outcomeSummary: hostedActionOutcome(contract, action.optionKey),
     };
   });
@@ -714,12 +721,12 @@ export function buildJourneySceneContract(input: JourneySceneContractBuildInput)
     ...(input.worldMode ? { worldMode: input.worldMode } : {}),
     title,
     premise: recallOnly
-      ? `身份在${sceneRegion.label}接到服务器召回指令；本次任务不再执行，现有事实仅作为未完成记录保留。`
+      ? `身份在${sceneRegion.label}接到召回；本次任务不再执行，现有经历会保留为未完成的旅程。`
       : generatedTaskObjective
-      ? `${generatedTaskObjective.objective} 完成条件：${generatedTaskObjective.completionCriteria}`
+      ? generatedTaskObjective.objective
       : phase === "arrival"
-        ? `身份已抵达${sceneRegion.label}入口；只能从服务器签发的到达行动中选择。此行目标：${mandate.objective}。`
-        : `身份准备从${sceneRegion.label}返程；只能整理已核验事实并选择已确认路线。`,
+        ? `身份已抵达${sceneRegion.label}入口。此行目标：${mandate.objective}。`
+        : `身份准备从${sceneRegion.label}返程；把已经做成的事带回去。`,
     location: publicRef(location),
     participants: recallOnly
       ? []
@@ -740,7 +747,6 @@ export function buildJourneySceneContract(input: JourneySceneContractBuildInput)
       kind: generatedTaskObjective.kind,
       title: generatedTaskObjective.title,
       objective: generatedTaskObjective.objective,
-      completionCriteria: generatedTaskObjective.completionCriteria,
       ...(generatedTaskObjective.hiddenPrerequisiteObjectIds
         ? { hiddenPrerequisiteObjectIds: generatedTaskObjective.hiddenPrerequisiteObjectIds }
         : {}),

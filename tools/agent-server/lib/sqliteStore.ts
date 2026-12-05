@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
+import { copyFileSync, existsSync, statSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { migrateJourneyPublicResultSchema } from "./journeyPublicResultMigration.ts";
 import { migratePublicReleaseEvidenceSchema } from "./publicReleaseReadiness.ts";
 import { type EpochEvent } from "./epoch/events.ts";
 import {
@@ -28,6 +30,10 @@ import {
   createJourneyRunReceiptSqliteStore,
   initializeJourneyRunReceiptSchema,
 } from "./epoch/journeyRunReceiptStore.ts";
+import {
+  createJourneyContinuationSqliteStore,
+} from "./epoch/journeyContinuationSqliteStore.ts";
+import type { JourneyContinuationStore } from "./epoch/journeyContinuationSession.ts";
 import {
   createPhase6JourneyContextSqliteStore,
   type Phase6JourneyContextSqliteStore,
@@ -81,10 +87,12 @@ export interface SqliteMigrationSummary {
   readonly dbPath: string;
   readonly records: number;
   readonly files: Readonly<Record<string, number>>;
+  readonly backupPath?: string;
 }
 
 export interface AgentSqlitePersistenceStores {
   readonly database: DatabaseSync;
+  readonly journeyContinuationStore: JourneyContinuationStore;
   readonly receiptRepository: JourneyRunReceiptRepositoryAdapter;
   readonly phase6JourneyContextStore: Phase6JourneyContextSqliteStore;
   readonly phase6ExperimentStore: Phase6ExperimentSqliteStore;
@@ -99,6 +107,34 @@ async function ensureSqliteDir(dbPath: string) {
   await mkdir(dirname(dbPath), { recursive: true });
 }
 
+export function journeyMigrationBackupPath(dbPath: string) {
+  return `${dbPath}.journey-v3.bak`;
+}
+
+/** Keep one recoverable copy before the one-way Journey public-result migration. */
+export function createJourneyMigrationBackup(dbPath: string) {
+  if (!existsSync(dbPath)) return undefined;
+  const backupPath = journeyMigrationBackupPath(dbPath);
+  if (existsSync(backupPath)) {
+    const backup = statSync(backupPath);
+    if (!backup.isFile() || backup.size < 1) throw new Error("journey_migration_backup_invalid");
+    return backupPath;
+  }
+  copyFileSync(dbPath, backupPath);
+  const backup = statSync(backupPath);
+  if (!backup.isFile() || backup.size < 1) throw new Error("journey_migration_backup_invalid");
+  return backupPath;
+}
+
+export function restoreJourneyMigrationBackup(dbPath: string) {
+  const backupPath = journeyMigrationBackupPath(dbPath);
+  if (!existsSync(backupPath)) throw new Error("journey_migration_backup_missing");
+  const backup = statSync(backupPath);
+  if (!backup.isFile() || backup.size < 1) throw new Error("journey_migration_backup_invalid");
+  copyFileSync(backupPath, dbPath);
+  return backupPath;
+}
+
 function openSqlite(dbPath: string) {
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA busy_timeout = 5000");
@@ -107,7 +143,10 @@ function openSqlite(dbPath: string) {
   return db;
 }
 
-function initializeSqliteSchema(db: DatabaseSync) {
+function initializeSqliteSchema(
+  db: DatabaseSync,
+  options: { readonly deferJourneyV3Migration?: boolean } = {},
+) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
@@ -264,15 +303,18 @@ function initializeSqliteSchema(db: DatabaseSync) {
       throw error;
     }
   }
+  if (!options.deferJourneyV3Migration) migrateJourneyPublicResultSchema(db);
   migratePublicReleaseEvidenceSchema(db);
 }
 
 export function createAgentSqlitePersistenceStores(dbPath: string): AgentSqlitePersistenceStores {
+  createJourneyMigrationBackup(dbPath);
   const database = openSqlite(dbPath);
   try {
     initializeSqliteSchema(database);
     return {
       database,
+      journeyContinuationStore: createJourneyContinuationSqliteStore(database),
       receiptRepository: createJourneyRunReceiptSqliteStore(database),
       phase6JourneyContextStore: createPhase6JourneyContextSqliteStore(database),
       phase6ExperimentStore: createPhase6ExperimentSqliteStore(database),
@@ -302,6 +344,12 @@ function stringOrNull(value: unknown) {
 
 function recordType(record: JsonRecord) {
   return typeof record.type === "string" ? record.type : null;
+}
+
+function isLegacyJourneyTaskPlanRecord(value: unknown) {
+  const journey = recordValue(value);
+  const taskPlan = recordValue(journey.taskPlan);
+  return Number(taskPlan.version) === 1;
 }
 
 function numberValue(value: unknown) {
@@ -386,6 +434,18 @@ function insertJsonlRecord(
     VALUES (?, ?, ?, ?, ?)
   `).run(fileName, lineNumber, recordType(record), recordJson, nowIso());
   return lastInsertId(db);
+}
+
+function isEquivalentCommandCommitReplay(db: DatabaseSync, record: JsonRecord) {
+  if (record.type !== "agent_command_commit") return false;
+  const commandId = stringValue(record.commandId);
+  if (!commandId) return false;
+  const existing = db.prepare("SELECT commit_json FROM command_commits WHERE command_id = ?")
+    .get(commandId) as { commit_json: string } | undefined;
+  if (!existing) return false;
+  const existingRecord = JSON.parse(existing.commit_json) as unknown;
+  if (canonicalJson(existingRecord) === canonicalJson(record)) return true;
+  throw new Error("agent_command_commit_recovery_conflict");
 }
 
 function indexEpochEvent(db: DatabaseSync, recordId: number, event: EpochEvent, strict: boolean) {
@@ -881,12 +941,13 @@ function appendSqliteJsonlInTransaction(
   fileName: string,
   record: unknown,
 ) {
+  const jsonRecord = recordValue(record);
+  if (isEquivalentCommandCommitReplay(db, jsonRecord)) return;
   const row = db.prepare(`
     SELECT COALESCE(MAX(line_number), 0) + 1 AS nextLine
     FROM jsonl_records
     WHERE file_name = ?
   `).get(fileName) as { nextLine: number };
-  const jsonRecord = recordValue(record);
   const recordId = insertJsonlRecord(db, fileName, Number(row.nextLine), jsonRecord);
   indexKnownRecord(db, recordId, jsonRecord, true);
 }
@@ -942,12 +1003,13 @@ export async function migrateJsonlDataDirToSqlite({
   validateKnownJsonlRecordFiles(sourceFiles);
 
   await ensureSqliteDir(dbPath);
+  const backupPath = createJourneyMigrationBackup(dbPath);
   const db = openSqlite(dbPath);
   const files: Record<string, number> = {};
   let records = 0;
   let transactionStarted = false;
   try {
-    initializeSqliteSchema(db);
+    initializeSqliteSchema(db, { deferJourneyV3Migration: true });
     db.exec("BEGIN");
     transactionStarted = true;
     for (const fileName of KNOWN_JSONL_FILES) {
@@ -961,13 +1023,14 @@ export async function migrateJsonlDataDirToSqlite({
     }
     db.exec("COMMIT");
     transactionStarted = false;
+    migrateJourneyPublicResultSchema(db);
   } catch (error) {
     if (transactionStarted) db.exec("ROLLBACK");
     throw error;
   } finally {
     db.close();
   }
-  return { dbPath, records, files };
+  return { dbPath, records, files, ...(backupPath ? { backupPath } : {}) };
 }
 
 export async function appendSqliteJsonl(dbPath: string, fileName: string, record: unknown) {
@@ -978,14 +1041,7 @@ export async function appendSqliteJsonl(dbPath: string, fileName: string, record
     initializeSqliteSchema(db);
     db.exec("BEGIN IMMEDIATE");
     transactionStarted = true;
-    const row = db.prepare(`
-      SELECT COALESCE(MAX(line_number), 0) + 1 AS nextLine
-      FROM jsonl_records
-      WHERE file_name = ?
-    `).get(fileName) as { nextLine: number };
-    const jsonRecord = recordValue(record);
-    const recordId = insertJsonlRecord(db, fileName, Number(row.nextLine), jsonRecord);
-    indexKnownRecord(db, recordId, jsonRecord, true);
+    appendSqliteJsonlInTransaction(db, fileName, record);
     db.exec("COMMIT");
     transactionStarted = false;
   } catch (error) {
@@ -1171,6 +1227,19 @@ export async function loadAgentRuntimeOptionsFromSqlite(dbPath: string) {
     fileName,
     readSqliteJsonlRecords(dbPath, fileName),
   ])) as MutableKnownJsonlRecordFiles;
+  files["journey-events.jsonl"] = files["journey-events.jsonl"].filter((record) => {
+    const journeyEvent = record.type === "journey_event" ? recordValue(record.event) : record;
+    const journey = recordValue(journeyEvent.journey);
+    return !isLegacyJourneyTaskPlanRecord(journey);
+  });
+  files["command-events.jsonl"] = files["command-events.jsonl"].map((record) => {
+    if (!Array.isArray(record.journeyEvents)) return record;
+    return {
+      ...record,
+      journeyEvents: record.journeyEvents.filter((event) =>
+        !isLegacyJourneyTaskPlanRecord(recordValue(recordValue(event).journey))),
+    };
+  });
   files["epoch-events.jsonl"] = readSqliteCanonicalEpochEventRecords(dbPath);
   return hydrateKnownJsonlRecordFiles(files);
 }

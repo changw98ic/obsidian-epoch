@@ -4,6 +4,11 @@ import {
   PHASE6_EXPERIMENT_MCP_CONTRACT_RULESET_VERSION,
   PHASE6_EXPERIMENT_MCP_TOOL_SCHEMAS,
 } from "./epoch/phase6ExperimentMcpContractRules.ts";
+import {
+  JOURNEY_LEGACY_TOOL_NAMES,
+  JOURNEY_MCP_TOOL_DEFINITIONS,
+  JOURNEY_TOOL_NAMES,
+} from "./epoch/journeyMatchContracts.ts";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -340,7 +345,28 @@ const MCP_TOOL_DEFINITIONS = [
       limit: { type: "number" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string", description: "Signed context returned by resume_journey; when supplied, the server binds this briefing to the claimed identity." },
     }),
+  },
+  {
+    name: "obsidian_epoch.resume_journey",
+    title: "Resume journey",
+    description: "Player-token-only claim of a persisted Journey continuation. Reuse the same idempotencyKey only for retries after a timeout, disconnect, or server error.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        continuationId: { type: "string", minLength: 16, maxLength: 200 },
+        idempotencyKey: { type: "string", minLength: 1, maxLength: 240 },
+      },
+      required: ["continuationId", "idempotencyKey"],
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   {
     name: "obsidian_epoch.prepare_journey",
@@ -357,12 +383,13 @@ const MCP_TOOL_DEFINITIONS = [
       expectedReturn: { type: "string" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string", description: "Signed context returned by resume_journey; substitutes the claimed agentId only after player-token and claim-state verification." },
       idempotencyKey: { type: "string" },
       questOfferId: { type: "string", description: "Optional. When set, switches the journey into offer-driven mode and the server re-resolves all internal fields from the offer store." },
       offerHash: { type: "string", description: "Echo of `sha256:${hex}` offerHash the client read from the public snapshot; the server rejects on mismatch with the live internal offer." },
       reservationToken: { type: "string", description: "Opaque ownership token returned by `reserve_quest_offer`; the server claims the offer against it before binding the journey." },
       marketSnapshotVersion: { type: "number", description: "Market snapshot version the offer was read under; the server rejects on stale or forward snapshots." },
-    }, ["agentId", "idempotencyKey"]),
+    }, ["idempotencyKey"]),
   },
   {
     name: "obsidian_epoch.start_journey",
@@ -379,6 +406,7 @@ const MCP_TOOL_DEFINITIONS = [
       phase6StartJourneyBinding: { type: "object" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
       idempotencyKey: { type: "string" },
     }, ["journeyId", "expectedVersion", "idempotencyKey"]),
   },
@@ -397,6 +425,7 @@ const MCP_TOOL_DEFINITIONS = [
       phase6StartJourneyBinding: { type: "object" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
       idempotencyKey: { type: "string" },
     }, ["journeyId", "expectedVersion", "idempotencyKey"]),
   },
@@ -409,6 +438,7 @@ const MCP_TOOL_DEFINITIONS = [
       expectedVersion: { type: "number" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
       idempotencyKey: { type: "string" },
     }, ["journeyId", "expectedVersion", "idempotencyKey"]),
   },
@@ -421,6 +451,7 @@ const MCP_TOOL_DEFINITIONS = [
       expectedVersion: { type: "number" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
       idempotencyKey: { type: "string" },
     }, ["journeyId", "expectedVersion", "idempotencyKey"]),
   },
@@ -438,6 +469,7 @@ const MCP_TOOL_DEFINITIONS = [
       visibleText: { type: "string" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
       idempotencyKey: { type: "string" },
     }, ["journeyId", "sceneId", "episodeId", "actionOptionId", "expectedVersion", "signature", "idempotencyKey"]),
   },
@@ -455,6 +487,7 @@ const MCP_TOOL_DEFINITIONS = [
       visibleText: { type: "string" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
       idempotencyKey: { type: "string" },
     }, ["journeyId", "sceneId", "episodeId", "actionOptionId", "expectedVersion", "signature", "idempotencyKey"]),
   },
@@ -471,6 +504,7 @@ const MCP_TOOL_DEFINITIONS = [
       visibleText: { type: "string" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
       idempotencyKey: { type: "string" },
     }, ["journeyId", "sceneId", "episodeId", "expectedVersion", "intentText", "idempotencyKey"]),
   },
@@ -486,6 +520,7 @@ const MCP_TOOL_DEFINITIONS = [
       intentText: { type: "string" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
       idempotencyKey: { type: "string" },
     }, ["journeyId", "sceneId", "episodeId", "expectedVersion", "intentText", "idempotencyKey"]),
   },
@@ -497,6 +532,7 @@ const MCP_TOOL_DEFINITIONS = [
       journeyId: { type: "string" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
     }, ["journeyId"]),
   },
   {
@@ -507,6 +543,7 @@ const MCP_TOOL_DEFINITIONS = [
       journeyId: { type: "string" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
     }, ["journeyId"]),
   },
   {
@@ -518,6 +555,7 @@ const MCP_TOOL_DEFINITIONS = [
       expectedVersion: { type: "number" },
       recoveryCode: { type: "string" },
       localSecret: { type: "string" },
+      resumeContext: { type: "string" },
       idempotencyKey: { type: "string" },
     }, ["journeyId", "expectedVersion", "idempotencyKey"]),
   },
@@ -2480,8 +2518,23 @@ const MCP_TOOL_DEFINITIONS = [
   },
 ];
 
-export const AGENT_WORLD_TOOLS = MCP_TOOL_DEFINITIONS
-  .filter((tool) => !REMOVED_LEGACY_AGENT_WORLD_TOOLS.has(tool.name));
+const LEGACY_JOURNEY_TOOL_NAME_SET = new Set<string>(JOURNEY_LEGACY_TOOL_NAMES);
+const JOURNEY_TOOL_NAME_SET = new Set<string>(JOURNEY_TOOL_NAMES);
+
+/**
+ * The public registry is assembled once from the shared contract.  Old
+ * Journey entries remain in this source file only while their private runtime
+ * is being removed by the cutover tasks; they are never discoverable or
+ * callable through the public MCP registry.
+ */
+export const AGENT_WORLD_TOOLS = [
+  ...MCP_TOOL_DEFINITIONS.filter((tool) =>
+    !REMOVED_LEGACY_AGENT_WORLD_TOOLS.has(tool.name)
+    && !LEGACY_JOURNEY_TOOL_NAME_SET.has(tool.name)
+    && !JOURNEY_TOOL_NAME_SET.has(tool.name),
+  ),
+  ...JOURNEY_MCP_TOOL_DEFINITIONS,
+];
 
 export function epochAgentWorldToolNames() {
   return AGENT_WORLD_TOOLS

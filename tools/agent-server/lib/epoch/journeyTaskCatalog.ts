@@ -29,6 +29,10 @@ export interface JourneyTaskMissionDefinition {
   readonly primaryObjective: string;
   readonly completionCriteria: string;
   readonly successResult: string;
+  readonly nextAction?: {
+    readonly label: string;
+    readonly instruction: string;
+  };
 }
 
 export interface JourneyTaskRoute {
@@ -91,6 +95,85 @@ const PROGRESS = ["journey_progress", "world_reference"] as const;
 const PROGRESS_AND_CLUE = ["journey_progress", "clue_created", "world_reference"] as const;
 
 export const JOURNEY_TASK_ROUTES: readonly JourneyTaskRoute[] = [
+  route({
+    routeKey: "gray_harbor_missing_medicine",
+    regionId: "region_gray_harbor",
+    sceneType: "discovery",
+    title: "灰港北仓失踪药箱调查",
+    premise: "灰港北仓的药品运送清单记着三箱夜班药剂已经入库，盐票账册却没有对应出库；夜班书记珂岚还发现三号仓门封签在闭库后被重新压印。",
+    objects: [
+      { id: "location_gray_harbor_north_warehouse", type: "location", label: "灰港北仓", primary: true, tags: ["warehouse", "investigation"] },
+      { id: "organization_gray_harbor_civic_office", type: "organization", label: "灰港民务所" },
+      { id: "npc_night_clerk_kelan", type: "npc", label: "夜班书记珂岚", participant: true },
+      { id: "document_gray_harbor_salt_ledger", type: "document", label: "灰港盐票账册" },
+      { id: "document_gray_harbor_medicine_manifest", type: "document", label: "药品运送清单" },
+      { id: "evidence_gray_harbor_reused_seal", type: "evidence", label: "被重复压印的三号仓门封签" },
+      { id: "container_gray_harbor_missing_medicine", type: "container", label: "失踪的三箱夜班药剂" },
+    ],
+    actions: [
+      {
+        optionKey: "compare_gray_harbor_warehouse_records",
+        label: "核对药品运送清单、盐票账册和三号仓门封签",
+        intent: "逐项比对入库时间、盐票批次和封签编号，确认哪一笔记录被人改过。",
+        risk: "medium",
+        allowedEffectKinds: PROGRESS_AND_CLUE,
+        targetObjectIds: [
+          "npc_night_clerk_kelan",
+          "document_gray_harbor_medicine_manifest",
+          "document_gray_harbor_salt_ledger",
+          "evidence_gray_harbor_reused_seal",
+        ],
+        outcomeSummary: "身份与珂岚逐项核对记录，确认三箱药剂已经入库却没有合法出库单；三号仓门封签在闭库后被再次压印，调查锁定了一笔伪造出库记录。",
+        completesMission: true,
+        chapterTitle: "查出伪造出库记录",
+        actionNarrative: "你把药品运送清单和盐票账册并排摊开，再逐一比对三号仓门封签的压痕。",
+      },
+      {
+        optionKey: "trace_gray_harbor_north_cargo_lane",
+        label: "沿北侧货道追查药箱和破损封签",
+        intent: "从仓门外的盐渍车辙出发，保护现场痕迹并检查北侧货道的弃置点。",
+        risk: "low",
+        allowedEffectKinds: PROGRESS_AND_CLUE,
+        targetObjectIds: [
+          "npc_night_clerk_kelan",
+          "evidence_gray_harbor_reused_seal",
+          "container_gray_harbor_missing_medicine",
+        ],
+        outcomeSummary: "身份沿盐渍车辙追到北侧货道尽头，找回两箱未拆药剂和一枚被剪断的第三箱封签；最后一箱仍未找到，车辙继续通向旧盐栈桥。",
+        completesMission: true,
+        chapterTitle: "沿北侧货道找到药箱",
+        actionNarrative: "你没有踩乱仓门口的车辙，而是沿着盐渍印记一路查到北侧货道的弃置点。",
+      },
+      {
+        optionKey: "seal_gray_harbor_warehouse_evidence",
+        label: "封存现有记录并暂停北仓调查",
+        intent: "在无法保护现场时停止深入，只封存清单、账册和封签，避免证据继续被改动。",
+        risk: "low",
+        allowedEffectKinds: ["journey_progress", "world_reference"],
+        targetObjectIds: [
+          "npc_night_clerk_kelan",
+          "document_gray_harbor_medicine_manifest",
+          "document_gray_harbor_salt_ledger",
+          "evidence_gray_harbor_reused_seal",
+        ],
+        outcomeSummary: "身份与珂岚封存了药品清单、盐票账册和三号封签，但没有查明药箱去向；北仓调查仍未完成。",
+        completesMission: false,
+        chapterTitle: "封存北仓证据",
+        actionNarrative: "你把三份记录分别装袋编号，留下未完成调查的原因后退出北仓。",
+      },
+    ],
+    safeFallbackOptionKey: "seal_gray_harbor_warehouse_evidence",
+    mission: {
+      briefing: "三箱夜班药剂在灰港北仓账目中失踪，三号仓门封签还有闭库后重压的痕迹。",
+      primaryObjective: "核对北仓账目和现场痕迹，查明三箱药剂的去向并留下可继续追查的证据。",
+      completionCriteria: "确认至少一处账目矛盾和一条实物路线，并由灰港民务所完成登记。",
+      successResult: "失踪药箱流向与伪造封签记录",
+      nextAction: {
+        label: "前往旧盐栈桥追查最后一箱夜班药剂",
+        instruction: "带上伪造出库记录、破损封签和北侧货道车辙记录，从灰港北仓前往旧盐栈桥，追查仍未找回的最后一箱夜班药剂。",
+      },
+    },
+  }),
   route({
     routeKey: "phase_experiment",
     regionId: "region_quantum_laboratory",

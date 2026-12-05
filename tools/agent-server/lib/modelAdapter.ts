@@ -422,9 +422,14 @@ export class HttpModelAdapter implements ModelAdapter {
   }
 
   async warmup(): Promise<void> {
+    // Reasoning models (e.g. MiMo) emit `thinking` content that consumes the
+    // token budget before any `text` is produced. Without enough headroom the
+    // warmup reply has no `type:"text"`, parseAnthropicResponse throws
+    // model_adapter_response_text_missing, and the AI subsystem degrades.
     await this.complete({
       systemPrompt: "Warmup only. Reply with OK.",
       messages: [{ role: "user", content: "Reply with only OK." }],
+      maxTokens: 2048,
     });
   }
 }

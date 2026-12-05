@@ -33,7 +33,11 @@ import type {
 import { applySelfLossDedupRules, buildConsequenceScore } from "./epoch/journeyConsequenceScoring.ts";
 import { buildJourneySettlementActionEvidence } from "./epoch/journeySelfLossRules.ts";
 import { roleplayScoreFromMirrorLedger } from "./epoch/journeyMirrorConsequenceIntegration.ts";
-import { deriveSettlementDecision, deriveSettlementId } from "./epoch/journeySettlementDecision.ts";
+import {
+  deriveSettlementDecision,
+  deriveSettlementId,
+  JOURNEY_MAJOR_WORLD_IMPACT_MIN_ABS_DELTA,
+} from "./epoch/journeySettlementDecision.ts";
 import {
   type InfiniteWorldCommandV1,
 } from "./epoch/infiniteWorldRuntime.ts";
@@ -1012,7 +1016,6 @@ export function createJourneyStack(input: JourneyStackInput): JourneyStack {
       economyActions: epochRuntime.economyActions,
       publicIdentity: epochRuntime.agentPublicIdentity,
       events: epochRuntime.events,
-      getResultPage: epochRuntime.getResultPage,
       interactionEvents: epochRuntime.interactionEvents,
       worldObjectStates: epochRuntime.worldObjectStates,
       hiddenPrerequisiteLinks: epochRuntime.hiddenPrerequisiteLinks,
@@ -1951,7 +1954,6 @@ export function createAgentWorldRuntime(options: RuntimeOptions = {}) {
       economyActions: epochRuntime.economyActions,
       publicIdentity: epochRuntime.agentPublicIdentity,
       events: epochRuntime.events,
-      getResultPage: epochRuntime.getResultPage,
       interactionEvents: epochRuntime.interactionEvents,
       worldObjectStates: epochRuntime.worldObjectStates,
       hiddenPrerequisiteLinks: epochRuntime.hiddenPrerequisiteLinks,
@@ -3057,6 +3059,75 @@ export function createAgentWorldRuntime(options: RuntimeOptions = {}) {
     });
     const hiddenObjectiveIds = deriveHiddenObjectiveIdsForJourney(params.taskPlan, journeyId);
     const baseRewardBundle = deriveBaseRewardBundleForJourney(params.taskPlan, journeyId);
+    const completedObjectiveIds = new Set(params.completedObjectiveIds);
+    const objectiveEvidenceRefs = (objectiveId: string) => params.evidenceEpisodes
+      .filter((episode) => episode.settlement?.taskObjective?.objectiveId === objectiveId
+        || episode.serverFacts?.storyBeat?.selectedAction.taskObjectiveId === objectiveId)
+      .flatMap((episode) => {
+        const resolution = episode.serverFacts?.storyBeat?.selectedAction.resolution;
+        return resolution ? [resolution.inputHash, resolution.decisionKeyId] : [];
+      });
+    const gradeObjectives = [
+      ...params.requiredMainObjectiveIds.map((objectiveId) => ({
+        objectiveId,
+        kind: "main" as const,
+        applicable: true,
+        completed: completedObjectiveIds.has(objectiveId),
+        evidenceRefs: objectiveEvidenceRefs(objectiveId),
+      })),
+      ...params.bonusMainObjectiveIds.map((objectiveId) => ({
+        objectiveId,
+        kind: "unlocked_main" as const,
+        applicable: true,
+        completed: completedObjectiveIds.has(objectiveId),
+        evidenceRefs: objectiveEvidenceRefs(objectiveId),
+      })),
+      ...params.relevantSideObjectiveIds.map((objectiveId) => ({
+        objectiveId,
+        kind: "side" as const,
+        applicable: true,
+        completed: completedObjectiveIds.has(objectiveId),
+        evidenceRefs: objectiveEvidenceRefs(objectiveId),
+      })),
+    ];
+    const gradeActionsById = new Map<string, {
+      readonly actionId: string;
+      readonly risk: "low" | "medium" | "high";
+      readonly succeeded: boolean;
+      readonly exceptionalSuccess: boolean;
+      readonly evidenceRefs: readonly string[];
+    }>();
+    for (const episode of params.evidenceEpisodes) {
+      const selected = episode.serverFacts?.storyBeat?.selectedAction;
+      const resolution = selected?.resolution;
+      if (!selected || !resolution) continue;
+      const objective = params.taskPlan.objectives.find((candidate) =>
+        candidate.objectiveId === selected.taskObjectiveId);
+      const action = objective?.actions.find((candidate) => candidate.optionKey === selected.optionKey);
+      const safeRecallRisk = selected.optionKey === "recall_without_objective"
+        && selected.taskObjectiveId === undefined
+        && resolution.completionKind === "failed"
+        ? selected.risk
+        : undefined;
+      const risk = action?.risk ?? safeRecallRisk;
+      if (!risk) throw new Error(`journey_grade_action_mapping_missing:${resolution.decisionKeyId}`);
+      // decisionKeyId identifies the server signing key, so every action in
+      // one run normally shares it.  The resolution input hash is the unique
+      // action-level binding; keying by decisionKeyId silently replaced all
+      // earlier successes and failures with the final action.
+      gradeActionsById.set(resolution.inputHash, {
+        actionId: resolution.inputHash,
+        risk,
+        succeeded: resolution.completionKind === "complete",
+        exceptionalSuccess: resolution.outcome === "exceptional_success",
+        evidenceRefs: [resolution.inputHash, resolution.decisionKeyId],
+      });
+    }
+    const majorWorldImpactEntries = mirrorLedgerEntries.filter((entry) => (
+      entry.effectKind === "faction_standing_delta"
+      || entry.effectKind === "npc_relationship_delta"
+      || entry.effectKind === "region_influence_delta"
+    ) && Math.abs(entry.delta) >= JOURNEY_MAJOR_WORLD_IMPACT_MIN_ABS_DELTA);
     const ctx: SettlementContext = {
       journeyId,
       mainObjectiveIds: params.requiredMainObjectiveIds,
@@ -3064,6 +3135,18 @@ export function createAgentWorldRuntime(options: RuntimeOptions = {}) {
       hiddenObjectiveIds,
       mainLineSucceeded: params.mainLineSucceeded,
       hiddenComplete: params.hiddenComplete,
+      gradeEvidence: {
+        executionQualityBps,
+        objectives: gradeObjectives,
+        actions: [...gradeActionsById.values()],
+        majorWorldImpact: {
+          achieved: majorWorldImpactEntries.length > 0,
+          evidenceRefs: [...new Set(majorWorldImpactEntries.flatMap((entry) => [
+            entry.actionEventId,
+            ...entry.sourceEventIds,
+          ]))],
+        },
+      },
       actionResolutions: actionEvidence.actionResolutions,
       selfLossSourceEventsByKind: actionEvidence.selfLossSourceEventsByKind,
       mirrorLedgerEntries,
@@ -3074,8 +3157,6 @@ export function createAgentWorldRuntime(options: RuntimeOptions = {}) {
       roleplayScore,
       policyVersion: SETTLEMENT_POLICY_VERSION,
     };
-    void params.bonusMainObjectiveIds;
-    void params.completedObjectiveIds;
     const score = buildConsequenceScore(ctx);
     return deriveSettlementDecision(ctx, score);
   }

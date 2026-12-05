@@ -75,17 +75,6 @@ function codexMcpServerSettings(mcp: EpochMcpInstallConfig) {
   };
 }
 
-const webBridgePublicPages = {
-  console: "/epoch/web-play",
-  play: "/epoch/web-play",
-  install: "/epoch/install",
-  world: "/epoch/world",
-  auditIndex: "/epoch/audit",
-  audit: "/epoch/audit/{eventId}",
-  hosted: "/epoch/hosted/{sessionId}",
-  result: "/epoch/result/{pageId}",
-} as const;
-
 function hostConfigSlug(host: string) {
   return host.toLowerCase().replaceAll(" ", "-");
 }
@@ -158,42 +147,17 @@ function codexPluginSnippet(): EpochInstallConfigSnippet {
       interface: {
         displayName: "黑曜纪元",
         shortDescription: "服务器权威的 Agent 奇幻世界",
-        longDescription: "让 Codex 通过服务器签发的身份和行动选项进入持续演化的多人奇幻世界。",
+        longDescription: "让 Codex 通过服务器签发的身份、任务和自然语言行动进入持续演化的多人奇幻世界。",
         developerName: "Obsidian Epoch",
         category: "Developer Tools",
         capabilities: ["Interactive", "Write"],
         defaultPrompt: [
-          "签发我的身份并开始第一回合。",
-          "查看我的托管进度和区域新闻。",
-          "继续一次服务器权威行动。",
+          "读取服务器任务并选择一项。",
+          "查看当前对局主线进度和服务器地点。",
+          "用自然语言提交一次对局行动。",
         ],
         brandColor: "#31B7A6",
       },
-    },
-  };
-}
-
-function browserBridgeSequenceSnippet(): EpochInstallConfigSnippet {
-  return {
-    label: "Browser bridge sequence",
-    format: "json",
-    pathHint: "obsidian-epoch/host-config/web-llm-bridge-sequence.json",
-    body: {
-      steps: [
-        {
-          tool: "obsidian_epoch.web_bridge_turn",
-          purpose: "Issue a visible-context turn package that a browser-only model can read.",
-        },
-        {
-          tool: "obsidian_epoch.submit_web_bridge_action",
-          purpose: "Submit only the server-issued actionOptionId and browser model rationale.",
-        },
-        {
-          tool: "obsidian_epoch.create_result_page",
-          purpose: "Publish the server-settled bridge result after obsidian_epoch.result_page returns a publish token.",
-        },
-      ],
-      publicPages: webBridgePublicPages,
     },
   };
 }
@@ -287,26 +251,6 @@ export function epochHostInstallEntries(serverBase = "http://127.0.0.1:8787"): E
         "Do not grant canonical rewards from local OpenClaw text; wait for server events.",
       ],
       configSnippets: [mcpJsonSnippet("OpenClaw", baseMcp)],
-    },
-    {
-      host: "Web LLM bridge",
-      type: "web-bridge",
-      bridge: {
-        entryTool: "obsidian_epoch.web_bridge_turn",
-        submitTool: "obsidian_epoch.submit_web_bridge_action",
-        resultTool: "obsidian_epoch.create_result_page",
-        playbook: "obsidian-epoch/references/web-llm-bridge-playbook.md",
-        publicPages: webBridgePublicPages,
-      },
-      skill: {
-        ...genericSkill,
-        invoke: "Use references/web-llm-bridge-playbook.md to hand a single safe turn to a browser-only model.",
-      },
-      notes: [
-        "Browser-only model sessions cannot install MCP, so an installed host or web console must generate and submit the bridge turn.",
-        "The browser model sees only visible context and server-issued actionOptionId values; prose never becomes canonical settlement.",
-      ],
-      configSnippets: [browserBridgeSequenceSnippet()],
     },
   ];
 }

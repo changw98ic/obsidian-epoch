@@ -24,6 +24,23 @@ AGENT_SERVER_SQLITE_PATH=../agent-server/data/agent-world.sqlite npm run agent:m
 
 Set `AGENT_SERVER_SQLITE_MIGRATE_JSONL=1` only for an intentional one-time startup migration. Leave it `0` for normal production starts.
 
+Journey continuation claims require one stable HMAC signing key. Generate it
+once, keep it outside the repository, and configure
+`AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_FILE` to its mode-0600 path:
+
+```bash
+umask 077
+openssl rand -base64 48 > /etc/obsidian-epoch/journey-continuation-signing-key.txt
+```
+
+Compose mounts that file as
+`/run/secrets/obsidian_epoch_journey_continuation_signing_key`. A persistent
+server refuses to start when the key is missing, unreadable, or too short. Keep
+the same key across restarts and backups while any continuation remains valid;
+changing it invalidates already issued signed resume contexts. The optional
+`AGENT_SERVER_JOURNEY_CONTINUATION_SIGNING_KEY_ID` is a non-secret deployment
+label and may be used to identify the active key without logging its value.
+
 The same SQLite file also holds a rebuildable world-memory projection: FTS5
 lexical indexes plus little-endian Float32 embeddings. Set
 `AGENT_SERVER_EMBEDDING_BASE_URL` to the LAN OpenAI-compatible server hosting
@@ -41,6 +58,20 @@ identical query vectors are reused from a bounded in-memory cache controlled by
 `AGENT_SERVER_EMBEDDING_QUERY_CACHE_TTL_MS` and
 `AGENT_SERVER_EMBEDDING_QUERY_CACHE_MAX_ENTRIES`. A corpus with no ready vectors
 uses lexical retrieval without contacting the embedding endpoint.
+
+For a local macOS smoke run, Ollama 0.32 or newer can provide the same
+OpenAI-compatible endpoint without changing the SQLite contract:
+
+```bash
+ollama pull qwen3-embedding:8b
+AGENT_SERVER_EMBEDDING_BASE_URL=http://127.0.0.1:11434
+AGENT_SERVER_EMBEDDING_MODEL=qwen3-embedding:8b
+```
+
+When the server runs inside Docker, use `http://host.docker.internal:11434`
+instead of `127.0.0.1`. Run the semantic preflight after the model is ready;
+do not call an Ollama chat model or pad a lower-dimensional vector to satisfy
+the 4096-value contract.
 
 Before treating the projection as semantic retrieval, run a probe in the same
 container environment as the server. It reads no player stories and writes no

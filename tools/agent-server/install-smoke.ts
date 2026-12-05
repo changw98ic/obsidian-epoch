@@ -10,6 +10,7 @@ import { isDirectEntrypoint } from "./lib/cliEntrypoint.ts";
 import { createAgentHttpServer } from "./lib/httpServer.ts";
 import { MCP_PROTOCOL_VERSION } from "./lib/mcpConstants.ts";
 import { createAgentWorldRuntime } from "./lib/mcpRuntimeCore.ts";
+import { PlayerMcpAccessTokenStore } from "./lib/playerMcpAccessTokenStore.ts";
 import {
   OBSIDIAN_EPOCH_PACKAGE_INTEGRITY_FILE,
   OBSIDIAN_EPOCH_PACKAGE_SIGNATURE_ALGORITHM,
@@ -62,11 +63,10 @@ function publicSurfaceMatches(value: unknown) {
   const publicPages = recordValue(surface.publicPages);
   return surface.version === expected.version
     && surface.schemaVersion === expected.schemaVersion
-    && surface.canonicalPlayerContinuePath === expected.canonicalPlayerContinuePath
+    && surface.canonicalPlayerResultPath === expected.canonicalPlayerResultPath
     && surface.canonicalWebPlayAssetBasePath === expected.canonicalWebPlayAssetBasePath
-    && Array.isArray(surface.legacyPlayerContinuePaths)
-    && surface.legacyPlayerContinuePaths.length === expected.legacyPlayerContinuePaths.length
-    && surface.legacyPlayerContinuePaths.every((path, index) => path === expected.legacyPlayerContinuePaths[index])
+    && !Object.prototype.hasOwnProperty.call(surface, "canonicalPlayerContinuePath")
+    && !Object.prototype.hasOwnProperty.call(surface, "legacyPlayerContinuePaths")
     && Object.entries(expected.publicPages).every(([name, path]) => publicPages[name] === path)
     && recordValue(surface.successfulResult).rewardAuthority === expected.successfulResult.rewardAuthority
     && recordValue(surface.successfulResult).forbiddenFailurePanel === expected.successfulResult.forbiddenFailurePanel;
@@ -97,6 +97,31 @@ interface InstallSmokeOptions {
   readonly expectedConsoleMediaBaseUrl?: string;
 }
 
+interface InstallSmokeResult {
+  readonly ok: true;
+  readonly mode: "local" | "remote";
+  readonly via: string;
+  readonly serverBase: string;
+  readonly seed: string;
+  readonly explorerId: string;
+  readonly agentId: string;
+  readonly journeyResultUrl?: string;
+  readonly journeyResultEndReason?: string;
+  readonly journeyResultHtmlStatus?: number;
+  readonly journeyResultJsonStatus?: number;
+  readonly journeyTerminalMutationRejected?: boolean;
+  readonly journeyLegacyToolRejected?: boolean;
+  readonly publicSurfaceVersion: string;
+  readonly publicSurfaceManifestVerified: boolean;
+  readonly publicSurfacePackageVerified: boolean;
+  readonly installPageVerified: boolean;
+  readonly packageSigningTrust: string;
+  readonly packageReleaseKeyId: string;
+  readonly packageSha256: string;
+  readonly packageBytes: number;
+  readonly [key: string]: unknown;
+}
+
 interface PackageEntry {
   readonly name: string;
   readonly content: Buffer;
@@ -110,7 +135,7 @@ interface StreamableMcpSmokeResult {
   readonly streamableMcpInitializedStatus: number;
   readonly streamableMcpGetStatus: number;
   readonly streamableMcpToolCount: number;
-  readonly streamableMcpWorldOverviewListed: true;
+  readonly streamableMcpBootstrapToolsListed: true;
   readonly streamableMcpQuickstartServerBase: string;
 }
 
@@ -542,6 +567,18 @@ async function registerSmokeIdentity(serverBase: string, idempotencyKey: string)
   return { explorerId, agentId, recoveryCode };
 }
 
+async function issueSmokePlayerToken(serverBase: string, explorerId: string, recoveryCode: string) {
+  const response = await installFetch(`${serverBase}/api/epoch/mcp/access-tokens`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ explorerId, recoveryCode }),
+  });
+  const body = recordValue(await response.json());
+  const accessToken = optionalString(body.accessToken);
+  if (response.status !== 201 || !accessToken) throw new Error(`install_smoke_player_token_failed_${response.status}`);
+  return accessToken;
+}
+
 function normalizedConsoleExternalMediaBaseUrl(value: string | undefined) {
   const trimmed = String(value || "").trim().replace(/\/+$/, "");
   if (!trimmed) return undefined;
@@ -727,7 +764,7 @@ async function verifyConsoleExternalMedia(
 
 async function verifyHostConfigFiles(serverBase: string, manifest: AnyRecord) {
   const hostConfigFiles = manifest.hostConfigFiles;
-  if (!Array.isArray(hostConfigFiles) || hostConfigFiles.length !== 7) {
+  if (!Array.isArray(hostConfigFiles) || hostConfigFiles.length !== 6) {
     throw new Error("install_smoke_host_config_manifest_missing");
   }
 
@@ -860,8 +897,8 @@ async function verifyStreamableMcpEndpoint(serverBase: string, mcpToken: string 
   if (!Array.isArray(toolEntries) || !toolEntries.some((tool: AnyRecord) => tool.name === "obsidian_epoch.quickstart")) {
     throw new Error("install_smoke_streamable_mcp_tools_missing");
   }
-  if (!toolEntries.some((tool: AnyRecord) => tool.name === "obsidian_epoch.world_overview")) {
-    throw new Error("install_smoke_streamable_mcp_world_overview_missing");
+  if (!toolEntries.some((tool: AnyRecord) => tool.name === "obsidian_epoch.register_explorer")) {
+    throw new Error("install_smoke_streamable_mcp_register_tool_missing");
   }
 
   const quickstartResponse = await postStreamableMcpJsonRpc(serverBase, {
@@ -886,7 +923,7 @@ async function verifyStreamableMcpEndpoint(serverBase: string, mcpToken: string 
     streamableMcpInitializedStatus: initialized.status,
     streamableMcpGetStatus: await getStatus(serverBase, "/mcp", authorizationHeaders(mcpToken)),
     streamableMcpToolCount: toolEntries.length,
-    streamableMcpWorldOverviewListed: true,
+    streamableMcpBootstrapToolsListed: true,
     streamableMcpQuickstartServerBase: quickstart.serverBase,
   };
 }
@@ -972,26 +1009,6 @@ async function preflightInstallSurface(
   if (consolePageUrl !== "/epoch/web-play") throw new Error("install_smoke_console_manifest_missing");
   const worldPageUrl = manifest.body?.publicPages?.world;
   if (worldPageUrl !== "/epoch/world") throw new Error("install_smoke_world_manifest_missing");
-  const webBridgeAuditIndexUrl = manifest.body?.publicPages?.auditIndex;
-  const webBridgeAuditReplayTemplate = manifest.body?.publicPages?.audit;
-  if (webBridgeAuditIndexUrl !== "/epoch/audit" || webBridgeAuditReplayTemplate !== "/epoch/audit/{eventId}") {
-    throw new Error("install_smoke_audit_manifest_missing");
-  }
-  const webBridgeEntry = Array.isArray(manifest.body?.hostInstall)
-    ? manifest.body.hostInstall.find((entry: AnyRecord) => entry?.host === "Web LLM bridge")
-    : undefined;
-  const webBridgePublicPages = webBridgeEntry?.bridge?.publicPages;
-  const webBridgeSequence = Array.isArray(webBridgeEntry?.configSnippets)
-    ? webBridgeEntry.configSnippets.find((snippet: AnyRecord) => snippet?.pathHint === "obsidian-epoch/host-config/web-llm-bridge-sequence.json")
-    : undefined;
-  const webBridgeSequencePublicPages = webBridgeSequence?.body?.publicPages;
-  const webBridgeAuditPublicPagesVerified = webBridgePublicPages?.console === consolePageUrl
-    && webBridgeSequencePublicPages?.console === consolePageUrl
-    && webBridgePublicPages?.auditIndex === webBridgeAuditIndexUrl
-    && webBridgePublicPages?.audit === webBridgeAuditReplayTemplate
-    && webBridgeSequencePublicPages?.auditIndex === webBridgeAuditIndexUrl
-    && webBridgeSequencePublicPages?.audit === webBridgeAuditReplayTemplate;
-  if (!webBridgeAuditPublicPagesVerified) throw new Error("install_smoke_web_bridge_audit_manifest_missing");
   const healthPaths = manifest.body?.health;
   if (healthPaths?.readiness !== "/api/health" || healthPaths?.epochReadiness !== "/api/epoch/health") {
     throw new Error("install_smoke_health_manifest_missing");
@@ -1027,13 +1044,6 @@ async function preflightInstallSurface(
     throw new Error("install_smoke_console_asset_failed");
   }
 
-  const webBridgeAuditIndexPage = await getTextWithStatus(serverBase, webBridgeAuditIndexUrl);
-  const webBridgeAuditIndexVerified = webBridgeAuditIndexPage.status === 200
-    && /text\/html/.test(webBridgeAuditIndexPage.contentType)
-    && webBridgeAuditIndexPage.text.includes("公开审计索引")
-    && !/<script/i.test(webBridgeAuditIndexPage.text);
-  if (!webBridgeAuditIndexVerified) throw new Error("install_smoke_web_bridge_audit_index_failed");
-
   const packageResponse = await installFetch(new URL(packageUrl, serverBase));
   const packageBuffer = Buffer.from(await packageResponse.arrayBuffer());
   const packageSha256 = createHash("sha256").update(packageBuffer).digest("hex");
@@ -1067,11 +1077,6 @@ async function preflightInstallSurface(
     consolePageStatus: consolePage.status,
     consoleAssetStatus,
     ...consoleExternalMedia,
-    webBridgeAuditPublicPagesVerified,
-    webBridgeAuditIndexVerified,
-    webBridgeAuditIndexUrl,
-    webBridgeAuditIndexStatus: webBridgeAuditIndexPage.status,
-    webBridgeAuditReplayTemplate,
     packageIntegrityVerified,
     packageSignatureAlgorithm,
     packageReleasePublicKey,
@@ -1095,7 +1100,7 @@ async function preflightInstallSurface(
   };
 }
 
-export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}) {
+export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}): Promise<InstallSmokeResult> {
   const seed = options.seed || process.env.AGENT_INSTALL_SMOKE_SEED || `install_smoke_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
   const remoteServerBase = options.serverBase || process.env.AGENT_WORLD_SERVER;
   const mcpToken = normalizedMcpToken(options.mcpToken || process.env.AGENT_WORLD_MCP_TOKEN);
@@ -1112,11 +1117,12 @@ export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}) {
       idFactory: createSequentialEpochIdFactory(seed),
     },
   });
-  const server = runtime ? createAgentHttpServer({ runtime }) : undefined;
+  const playerMcpAccessTokens = runtime ? await PlayerMcpAccessTokenStore.open() : undefined;
+  const server = runtime ? createAgentHttpServer({ runtime, playerMcpAccessTokens }) : undefined;
   const mode = serverBaseOverride ? "remote" : "local";
   let packageRoot: string | undefined;
   let packageFileIntegrity: PackageIntegrityVerification | undefined;
-  let mcp: JsonRpcClient | undefined;
+  let mcp!: JsonRpcClient;
 
   try {
     if (server) await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -1151,14 +1157,185 @@ export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}) {
     if (!Array.isArray(packageToolEntries) || !packageToolEntries.some((tool: AnyRecord) => tool.name === "obsidian_epoch.quickstart")) {
       throw new Error("install_smoke_package_proxy_tools_missing");
     }
-    if (!packageToolEntries.some((tool: AnyRecord) => tool.name === "obsidian_epoch.world_overview")) {
-      throw new Error("install_smoke_package_proxy_world_overview_missing");
+    if (!packageToolEntries.some((tool: AnyRecord) => tool.name === "obsidian_epoch.register_explorer")) {
+      throw new Error("install_smoke_package_proxy_register_tool_missing");
     }
     const quickstart = contentPayload(await mcp.callTool("obsidian_epoch.quickstart", { host: "Codex" }));
     if (quickstart.serverBase !== serverBase) throw new Error("install_smoke_quickstart_server_mismatch");
 
+    // The v1 player smoke path is intentionally separate from the bootstrap
+    // proxy check above: the player bearer token is issued after registration.
+    await mcp.close();
     const registration = await registerSmokeIdentity(serverBase, `${seed}-identity-1`);
     const { agentId, explorerId, recoveryCode: ownerRecoveryCode } = registration;
+    const playerToken = await issueSmokePlayerToken(serverBase, explorerId, ownerRecoveryCode);
+    mcp = createJsonRpcClient(serverBase, packageRoot, playerToken);
+    const playerInitialize = await mcp.request("initialize", {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "obsidian-epoch-install-smoke-player", version: "1.0.0" },
+    });
+    if (recordValue(playerInitialize.result).protocolVersion !== MCP_PROTOCOL_VERSION) {
+      throw new Error("install_smoke_player_proxy_protocol_mismatch");
+    }
+    mcp.notify("notifications/initialized");
+    const playerTools = recordValue((await mcp.request("tools/list")).result).tools;
+    const journeyToolNames = [
+      "obsidian_epoch.list_journey_tasks",
+      "obsidian_epoch.select_journey_task",
+      "obsidian_epoch.journey_status",
+      "obsidian_epoch.act_journey",
+    ];
+    const listedJourneyToolNames = Array.isArray(playerTools)
+      ? playerTools.map((tool: AnyRecord) => String(tool.name || "")).filter((name: string) => name.includes("journey"))
+      : [];
+    if (JSON.stringify(listedJourneyToolNames) !== JSON.stringify(journeyToolNames)) {
+      throw new Error("install_smoke_journey_tool_surface_mismatch");
+    }
+    const taskList = contentPayload(await mcp.callTool("obsidian_epoch.list_journey_tasks"));
+    const tasks = Array.isArray(taskList.tasks) ? taskList.tasks : [];
+    if (tasks.length < 1 || tasks.length > 6 || !Number.isInteger(taskList.marketSnapshotVersion)) {
+      throw new Error("install_smoke_journey_task_market_invalid");
+    }
+    const firstTask = recordValue(tasks[0]);
+    const startLocation = recordValue(firstTask.startLocation);
+    if (!optionalString(firstTask.taskOfferId) || !optionalString(startLocation.locationId) || !optionalString(startLocation.regionId)) {
+      throw new Error("install_smoke_journey_location_missing");
+    }
+    const selected = contentPayload(await mcp.callTool("obsidian_epoch.select_journey_task", {
+      taskOfferId: firstTask.taskOfferId,
+      marketSnapshotVersion: taskList.marketSnapshotVersion,
+      idempotencyKey: `${seed}-journey-select-1`,
+    }));
+    if (selected.status !== "in_progress" || selected.timeLimitGameDays !== 30 || selected.realTimeLimitSeconds !== 900) {
+      throw new Error("install_smoke_journey_selection_invalid");
+    }
+    const active = contentPayload(await mcp.callTool("obsidian_epoch.journey_status"));
+    if (active.matchId !== selected.matchId || active.mainProgress?.percent !== 0 || active.locationContext?.currentLocation?.locationId !== startLocation.locationId) {
+      throw new Error("install_smoke_journey_status_invalid");
+    }
+    const firstBranchChild = active.mainProgress?.branchGroups?.[0]?.routes?.[0]?.childTasks?.[0];
+    const actionText = `${startLocation.locationId} ${String(firstBranchChild?.title || firstTask.whatToDo)}，完整抵达并完成交接，留下服务器可核验记录。`;
+    const action = contentPayload(await mcp.callTool("obsidian_epoch.act_journey", {
+      intentText: actionText,
+      journeyContext: {
+        matchId: active.matchId,
+        expectedVersion: active.matchVersion,
+        idempotencyKey: `${seed}-journey-act-1`,
+      },
+    }));
+    if (action.state !== "ended" || action.ending !== "main_completed" || !optionalString(action.resultUrl)) {
+      throw new Error("install_smoke_journey_completion_invalid");
+    }
+    const resultHtml = await getTextWithStatus(serverBase, action.resultUrl);
+    if (resultHtml.status !== 200 || !/text\/html/.test(resultHtml.contentType) || !resultHtml.text.includes("主线进度") || !resultHtml.text.includes("结束原因")) {
+      throw new Error("install_smoke_journey_result_html_failed");
+    }
+    const resultJsonResponse = await installFetch(`${serverBase}${action.resultUrl}`, { headers: { accept: "application/json" } });
+    const resultJson = recordValue(await resultJsonResponse.json());
+    if (resultJsonResponse.status !== 200 || resultJson.endReason !== "main_completed" || Object.hasOwn(resultJson, "nextAction") || Object.hasOwn(resultJson, "optionId") || Object.hasOwn(resultJson, "continuation")) {
+      throw new Error("install_smoke_journey_result_json_failed");
+    }
+    let endedMutationError = "";
+    try {
+      contentPayload(await mcp.callTool("obsidian_epoch.act_journey", {
+        intentText: actionText,
+        journeyContext: { matchId: active.matchId, expectedVersion: action.matchVersion, idempotencyKey: `${seed}-journey-act-2` },
+      }));
+    } catch (error) {
+      endedMutationError = error instanceof Error ? error.message : String(error);
+    }
+    if (!endedMutationError.includes("journey_match_ended") && !endedMutationError.includes("结束")) throw new Error(`install_smoke_journey_terminal_fence_failed:${endedMutationError}`);
+    let legacyToolError = "";
+    try { contentPayload(await mcp.callTool("obsidian_epoch.turn_card", {})); } catch (error) { legacyToolError = error instanceof Error ? error.message : String(error); }
+    if (!legacyToolError.includes("method_not_found") && !legacyToolError.includes("不存在")) throw new Error(`install_smoke_legacy_tool_not_removed:${legacyToolError}`);
+    const oldResultRoute = await getStatus(serverBase, "/epoch/result/not-a-v1-result");
+    const oldContinuationRoute = await getStatus(serverBase, "/epoch/continue/not-a-v1-match");
+    if (oldResultRoute !== 404 || oldContinuationRoute !== 404) throw new Error("install_smoke_legacy_route_not_removed");
+
+    return {
+      ok: true,
+      mode,
+      via: "stdio-mcp",
+      serverBase,
+      seed,
+      explorerId,
+      agentId,
+      journeyTaskCount: tasks.length,
+      journeyMarketSnapshotVersion: taskList.marketSnapshotVersion,
+      journeyMatchId: selected.matchId,
+      journeyResultUrl: action.resultUrl,
+      journeyResultHtmlStatus: resultHtml.status,
+      journeyResultJsonStatus: resultJsonResponse.status,
+      journeyResultEndReason: resultJson.endReason,
+      journeyTerminalMutationRejected: true,
+      journeyLegacyToolRejected: true,
+      oldResultRouteStatus: oldResultRoute,
+      oldContinuationRouteStatus: oldContinuationRoute,
+      healthStatus: preflight.healthStatus,
+      healthOk: preflight.healthOk,
+      epochHealthStatus: preflight.epochHealthStatus,
+      epochHealthOk: preflight.epochHealthOk,
+      healthChecks: preflight.healthChecks,
+      epochHealthChecks: preflight.epochHealthChecks,
+      manifestHealth: preflight.manifestHealth,
+      installManifestStatus: preflight.installManifestStatus,
+      publicSurfaceManifestVerified: preflight.publicSurfaceManifestVerified,
+      publicSurfacePackageVerified: extractedPackage.publicSurfaceVersion === preflight.publicSurfaceVersion,
+      publicSurfaceVersion: preflight.publicSurfaceVersion,
+      installPageVerified: preflight.installPageVerified,
+      installPageStatus: preflight.installPageStatus,
+      hostConfigFilesVerified: preflight.hostConfigFilesVerified,
+      hostConfigFileCount: preflight.hostConfigFileCount,
+      hostConfigFirstPath: preflight.hostConfigFirstPath,
+      hostConfigLastPath: preflight.hostConfigLastPath,
+      hostConfigMissingStatus: preflight.hostConfigMissingStatus,
+      hostInstallMatrixVerified: preflight.hostInstallMatrixVerified,
+      hostInstallMatrixHosts: preflight.hostInstallMatrixHosts,
+      hostInstallMatrixConfigPaths: preflight.hostInstallMatrixConfigPaths,
+      hostInstallMatrixMcpCommand: preflight.hostInstallMatrixMcpCommand,
+      hostInstallMatrixServerEnv: preflight.hostInstallMatrixServerEnv,
+      hostInstallMatrixQuickstartTool: preflight.hostInstallMatrixQuickstartTool,
+      hostInstallMatrixFirstTurnPlaybook: preflight.hostInstallMatrixFirstTurnPlaybook,
+      consolePageVerified: preflight.consolePageVerified,
+      consoleAssetVerified: preflight.consoleAssetVerified,
+      consolePageUrl: preflight.consolePageUrl,
+      consolePageStatus: preflight.consolePageStatus,
+      consoleAssetStatus: preflight.consoleAssetStatus,
+      consoleExternalMediaVerified: preflight.consoleExternalMediaVerified,
+      consoleExternalMediaRequired: preflight.consoleExternalMediaRequired,
+      consoleExternalMediaBaseUrl: preflight.consoleExternalMediaBaseUrl,
+      consoleExternalMediaUrl: preflight.consoleExternalMediaUrl,
+      consoleExternalMediaStatus: preflight.consoleExternalMediaStatus,
+      consoleExternalMediaContentType: preflight.consoleExternalMediaContentType,
+      consoleExternalMediaContentLength: preflight.consoleExternalMediaContentLength,
+      consoleExternalMediaBytesRead: preflight.consoleExternalMediaBytesRead,
+      packageIntegrityVerified: preflight.packageIntegrityVerified,
+      packageFileIntegrityVerified: packageFileIntegrity?.verified === true,
+      packageFileSignatureVerified: packageFileIntegrity?.releaseSignatureVerified === true,
+      packageFileIntegrityManifest: packageFileIntegrity?.manifestPath || OBSIDIAN_EPOCH_PACKAGE_INTEGRITY_FILE,
+      packageFileIntegrityFileCount: packageFileIntegrity?.fileCount || 0,
+      packageSignatureAlgorithm: packageFileIntegrity?.signatureAlgorithm || preflight.packageSignatureAlgorithm,
+      packageReleasePublicKey: packageFileIntegrity?.releasePublicKey || preflight.packageReleasePublicKey,
+      packageReleaseKeyId: packageFileIntegrity?.releaseKeyId || preflight.packageReleaseKeyId,
+      packageSigningTrust: preflight.packageSigningTrust,
+      packageSigningKeySource: preflight.packageSigningKeySource,
+      operatorSigningRequired: preflight.operatorSigningRequired,
+      expectedReleaseKeyId: preflight.expectedReleaseKeyId,
+      releaseKeyPinned: preflight.releaseKeyPinned,
+      installSmokeCommand: preflight.installSmokeCommand,
+      remoteInstallSmokeCommand: preflight.remoteInstallSmokeCommand,
+      releaseRehearsalCommand: preflight.releaseRehearsalCommand,
+      productionReleaseRehearsalCommand: preflight.productionReleaseRehearsalCommand,
+      recoveryDrillCommand: preflight.recoveryDrillCommand,
+      backupCommand: preflight.backupCommand,
+      restoreBackupCommand: preflight.restoreBackupCommand,
+      packageProxyVerified: true,
+      ...streamableMcp,
+      packageMcpCommand: preflight.packageMcpCommand,
+      packageSha256: preflight.packageSha256,
+      packageBytes: preflight.packageBytes,
+    };
 
     const turnCard = contentPayload(await mcp.callTool("obsidian_epoch.turn_card", {
       agentId,
@@ -1251,9 +1428,9 @@ export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}) {
     ) {
       throw new Error("install_smoke_economy_facts_missing");
     }
-    const pipeKitFact = (Array.isArray(economyFacts.actions) ? economyFacts.actions : [])
-      .map(recordValue)
-      .find((action) => action.actionId === "shop:pipewarden-valve-kit");
+    const pipeKitFact = (Array.isArray(economyFacts.actions) ? economyFacts.actions as unknown[] : [])
+      .map((value: unknown) => recordValue(value))
+      .find((action: AnyRecord) => action.actionId === "shop:pipewarden-valve-kit");
     const pipeKitAvailability = recordValue(pipeKitFact?.availability);
     const pipeKitBalancesAfter = recordValue(pipeKitAvailability.balancesAfter);
     const pipeKitExecution = recordValue(pipeKitFact?.execution);
@@ -1267,7 +1444,7 @@ export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}) {
       || pipeKitExecution.tool !== "obsidian_epoch.purchase_shop_offer"
       || pipeKitExecution.idempotencyKeyRequired !== true
       || pipeKitEquipment.delta !== 1
-      || Object.hasOwn(pipeKitFact, "recommendation")
+      || Object.hasOwn(pipeKitFact || {}, "recommendation")
     ) {
       throw new Error("install_smoke_economy_facts_invalid");
     }
@@ -1285,14 +1462,14 @@ export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}) {
       recoveryCode: ownerRecoveryCode,
     }));
     const afterPurchaseFacts = recordValue(afterPurchaseBriefing.economyActions);
-    const limitedPipeKitFact = (Array.isArray(afterPurchaseFacts.actions) ? afterPurchaseFacts.actions : [])
-      .map(recordValue)
-      .find((action) => action.actionId === "shop:pipewarden-valve-kit");
+    const limitedPipeKitFact = (Array.isArray(afterPurchaseFacts.actions) ? afterPurchaseFacts.actions as unknown[] : [])
+      .map((value: unknown) => recordValue(value))
+      .find((action: AnyRecord) => action.actionId === "shop:pipewarden-valve-kit");
     const limitedPipeKitAvailability = recordValue(limitedPipeKitFact?.availability);
     if (
       !limitedPipeKitFact
       || limitedPipeKitAvailability.status !== "purchase_limit_reached"
-      || Object.hasOwn(limitedPipeKitFact, "recommendation")
+      || Object.hasOwn(limitedPipeKitFact || {}, "recommendation")
     ) {
       throw new Error("install_smoke_economy_purchase_limit_missing");
     }
@@ -1432,7 +1609,7 @@ export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}) {
         idempotencyKey: `${seed}-web-bridge-post-result-mutation-1`,
       }));
     } catch (error) {
-      webBridgePostResultMutationError = error instanceof Error ? error.message : String(error);
+      webBridgePostResultMutationError = String(error);
     }
     const webBridgePostResultMutationRejected = webBridgePostResultMutationError === "hosted_session_not_active";
     if (!webBridgePostResultMutationRejected) {
@@ -1474,7 +1651,7 @@ export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}) {
       economyPurchaseVerified: true,
       economyReserveJourneyId: reserveJourney.journey.journeyId,
       economyMirrorHistoryWorldMinute,
-      economyPurchaseActionId: pipeKitFact.actionId,
+      economyPurchaseActionId: pipeKitFact?.actionId,
       economyPurchaseTool: pipeKitExecution.tool,
       economyPurchaseEquipmentFactorDelta: pipeKitEquipment.delta,
       economyPostPurchaseAvailability: limitedPipeKitAvailability.status,
@@ -1548,11 +1725,6 @@ export async function runEpochInstallSmoke(options: InstallSmokeOptions = {}) {
       consoleExternalMediaContentType: preflight.consoleExternalMediaContentType,
       consoleExternalMediaContentLength: preflight.consoleExternalMediaContentLength,
       consoleExternalMediaBytesRead: preflight.consoleExternalMediaBytesRead,
-      webBridgeAuditPublicPagesVerified: preflight.webBridgeAuditPublicPagesVerified,
-      webBridgeAuditIndexVerified: preflight.webBridgeAuditIndexVerified,
-      webBridgeAuditIndexUrl: preflight.webBridgeAuditIndexUrl,
-      webBridgeAuditIndexStatus: preflight.webBridgeAuditIndexStatus,
-      webBridgeAuditReplayTemplate: preflight.webBridgeAuditReplayTemplate,
       packageIntegrityVerified: preflight.packageIntegrityVerified,
       packageFileIntegrityVerified: packageFileIntegrity?.verified === true,
       packageFileSignatureVerified: packageFileIntegrity?.releaseSignatureVerified === true,
@@ -1607,7 +1779,7 @@ if (isDirectEntrypoint(import.meta.url)) {
       if (process.argv.includes("--json")) {
         console.log(JSON.stringify(result));
       } else {
-        console.log(`Obsidian Epoch install smoke passed: ${result.agentId} -> ${result.resultPageUrl}`);
+        console.log(`Obsidian Epoch install smoke passed: ${result.agentId} -> ${result.journeyResultUrl}`);
       }
     })
     .catch((error) => {

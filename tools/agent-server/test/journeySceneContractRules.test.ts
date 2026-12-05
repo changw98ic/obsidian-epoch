@@ -3,6 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import test from "node:test";
 import { createEpochGameCore } from "../lib/epoch/gameCore.ts";
 import { createSequentialEpochIdFactory } from "../lib/epoch/protocol.ts";
+import { journeyActionRiskTerms } from "../lib/epoch/journeyActionResolutionRules.ts";
 import { obsidianEpochReleasePublicKey } from "../lib/packageArchive.ts";
 import {
   runtimeActionKeyId,
@@ -331,21 +332,30 @@ test("maps only signed scene recipes into hosted actions and uses the explicit s
   assert.equal(hosted.find((action) => action.actionOptionId === contract.safeFallbackActionOptionId)?.optionKey,
     "gray_harbor_verify_primary");
   assert.ok(hosted.every((action) => action.reward === undefined && action.lifetimeDelta === undefined));
-  assert.ok(hosted.every((action) => /服务端会隐藏计算/u.test(action.explanation.risk)));
-  assert.ok(hosted.every((action) => /道具装备|可验证收益/u.test(action.explanation.risk)));
+  assert.ok(hosted.every((action) => action.tradeoff));
+  assert.deepEqual(hosted[0]?.tradeoff, {
+    costs: ["不额外消耗体力或专注"],
+    expectedBenefits: [hosted[0]!.outcomeSummary, "完成会推进当前任务，但没有额外金币报酬"],
+    possibleLosses: ["行动失败不发放额外风险报酬"],
+  });
+  assert.deepEqual(hosted[1]?.tradeoff, {
+    costs: ["需消耗专注 1"],
+    expectedBenefits: [hosted[1]!.outcomeSummary, "成功另得金币 1"],
+    possibleLosses: ["行动失败仍会消耗专注，且不发放风险报酬"],
+  });
   assert.doesNotMatch(JSON.stringify(hosted.map((action) => action.explanation)), /score|difficulty|成功率/u);
 
   const highRiskContract = {
     ...contract,
     actionOptions: [
-      { ...contract.actionOptions[0], risk: "high" as const },
+      { ...contract.actionOptions[0], risk: "high" as const, riskTerms: journeyActionRiskTerms("high") },
       ...contract.actionOptions.slice(1),
     ],
   };
   const highRiskHosted = journeySceneHostedActionOptions(highRiskContract)[0];
   assert.match(highRiskHosted.explanation.risk, /高风险/u);
-  assert.match(highRiskHosted.explanation.risk, /携带或绑定的道具、装备/u);
-  assert.match(highRiskHosted.explanation.risk, /客户端不会看到具体计算过程/u);
+  assert.deepEqual(highRiskHosted.tradeoff?.costs, ["需消耗体力 1"]);
+  assert.deepEqual(highRiskHosted.tradeoff?.expectedBenefits.slice(-1), ["成功另得金币 2"]);
   assert.doesNotMatch(JSON.stringify(highRiskHosted.explanation), /score|difficulty|成功率/u);
 });
 

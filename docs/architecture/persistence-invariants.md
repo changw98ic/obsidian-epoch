@@ -1,5 +1,10 @@
 # Persistence Invariants
 
+> Boundary: this document records the current runtime persistence and recovery
+> invariants. It does not define the Journey or game product contract. After the
+> three-core migration, every exact implementation claim and recovery fixture in
+> this document must be reverified against the new single canonical path.
+
 The canonical Epoch event log is append-only. A successful mutating HTTP or
 MCP response means its complete event batch was durably appended first. The
 server uses one mutation coordinator across HTTP/MCP writes and scheduled

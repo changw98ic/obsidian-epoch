@@ -41,8 +41,8 @@ export function WebBridgePlaySurface({
           <span>MCP first</span>
           <h1 id="agent-web-play-title">MCP 行动观察</h1>
         </div>
-        <div className="agent-web-play-status">
-          <span>身份 <b>{currentAgentId ? "已同步到此浏览器" : "由 Agent 对话管理"}</b></span>
+        <div className="agent-web-play-status" role="status" aria-live="polite" aria-atomic="true" aria-label="服务器观察状态">
+          <span>身份 <b>{currentAgentId ? "已读取" : "由 Agent 对话管理"}</b></span>
           <span>连接 <b>{installStatus?.ok ? "安装检查通过" : "等待检查"}</b></span>
           <span>世界 <b>{worldOverview ? "公开世界已读取" : "等待读取"}</b></span>
         </div>
@@ -58,7 +58,7 @@ export function WebBridgePlaySurface({
             <span>交给 Agent 的上下文请求</span>
             <b>读取服务器事实</b>
           </div>
-          <textarea className="agent-web-play-prompt" readOnly value={instruction} />
+          <textarea className="agent-web-play-prompt" aria-label="给 Agent 的 MCP 指令" readOnly value={instruction} />
           <div className="agent-action-row">
             <button type="button" onClick={() => onCopyInstruction(instruction)}>复制给 Agent</button>
             <a href="/epoch/install">安装或重连 MCP</a>

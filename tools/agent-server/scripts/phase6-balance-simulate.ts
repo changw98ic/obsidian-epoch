@@ -36,6 +36,7 @@ import type {
   BaseRewardBundle,
   SettlementTier,
 } from "../lib/epoch/journeySettlementRules.js";
+import { SETTLEMENT_POLICY_VERSION } from "../lib/epoch/journeySettlementRules.js";
 import type { RoleplayScore, ExpectedLifePattern } from "../lib/epoch/journeyRoleplayRules.js";
 import type { IdentityViability } from "../lib/epoch/journeyViabilityRules.js";
 
@@ -49,8 +50,8 @@ const TIER_THRESHOLDS: readonly { readonly tier: SettlementTier; readonly min: n
   { tier: "未及格" as SettlementTier, min: 0, max: 4000 },
   { tier: "及格" as SettlementTier, min: 4000, max: 5500 },
   { tier: "良好" as SettlementTier, min: 5500, max: 7000 },
-  { tier: "优秀" as SettlementTier, min: 7000, max: 8500 },
-  { tier: "惊世" as SettlementTier, min: 8500, max: 10001 },
+  { tier: "优秀" as SettlementTier, min: 7000, max: 9400 },
+  { tier: "惊世" as SettlementTier, min: 9400, max: 10001 },
 ];
 const ROLEPLAY_DEVIATION_BPS: Record<string, number> = {
   aligned: 0, minor_deviation: 750, major_deviation: 2000, forbidden_action: 4000,
@@ -240,6 +241,46 @@ function simulateIteration(
     hiddenObjectiveIds: ["hidden-1"],
     mainLineSucceeded,
     hiddenComplete,
+    gradeEvidence: {
+      executionQualityBps: resultInputs.executionQualityBps,
+      objectives: [
+        ...["main-1", "main-2", "main-3"].map((objectiveId) => ({
+          objectiveId,
+          kind: "main" as const,
+          applicable: true,
+          completed: mainLineSucceeded,
+          evidenceRefs: [`evidence:${iteration}:main`],
+        })),
+        ...["side-1", "side-2"].map((objectiveId) => ({
+          objectiveId,
+          kind: "side" as const,
+          applicable: true,
+          completed: sideCompleted,
+          evidenceRefs: [`evidence:${iteration}:side`],
+        })),
+      ],
+      actions: [{
+        actionId: `action-${iteration}-main`,
+        risk: "medium",
+        succeeded: mainLineSucceeded,
+        exceptionalSuccess: mainLineSucceeded && resultInputs.executionQualityBps >= 9_400,
+        evidenceRefs: [`evidence:${iteration}:main`],
+      }, {
+        actionId: `action-${iteration}-side`,
+        risk: "medium",
+        succeeded: sideCompleted,
+        exceptionalSuccess: sideCompleted && resultInputs.executionQualityBps >= 9_400,
+        evidenceRefs: [`evidence:${iteration}:side`],
+      }],
+      majorWorldImpact: {
+        achieved: mirrorEntries.some((entry) => (
+          entry.effectKind === "faction_standing_delta"
+          || entry.effectKind === "npc_relationship_delta"
+          || entry.effectKind === "region_influence_delta"
+        ) && Math.abs(entry.delta) >= 3),
+        evidenceRefs: mirrorEntries.flatMap((entry) => entry.sourceEventIds),
+      },
+    },
     actionResolutions: [
       { actionEventId: `action-${iteration}-main`, resultKind: "objective_complete", succeeded: mainLineSucceeded },
       { actionEventId: `action-${iteration}-side`, resultKind: "objective_complete", succeeded: sideCompleted },
@@ -254,6 +295,7 @@ function simulateIteration(
     selfLossContributions: selfLoss,
     baseRewardBundle: baseReward,
     expectedLifePattern: pattern,
+    policyVersion: SETTLEMENT_POLICY_VERSION,
   };
 
   const score = buildConsequenceScore(ctx);

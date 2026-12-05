@@ -1,4 +1,10 @@
 import { DOWNTIME_ELIGIBILITY_ERROR_CODES } from "../epoch/downtimeEligibilityRules.ts";
+import {
+  isJourneyErrorCode,
+  JourneyContractError,
+  journeyErrorEnvelope,
+  journeyHttpStatus,
+} from "../epoch/journeyMatchContracts.ts";
 
 const BAD_REQUEST_HTTP_ERROR_CODES = new Set([
   "agent_identity_archived",
@@ -321,6 +327,9 @@ export interface HttpErrorResponse {
   readonly body: {
     readonly error: string;
     readonly message?: string;
+    readonly retryable?: boolean;
+    readonly refresh?: string;
+    readonly retryAfterSeconds?: number;
     readonly retryAfterMs?: number;
     readonly retryAt?: string;
   };
@@ -350,6 +359,29 @@ export function isBadRequestHttpErrorCode(message: string) {
 export function classifyHttpError(error: unknown): HttpErrorResponse {
   const message = errorMessage(error);
   const code = errorCode(error);
+
+  const journeyCode = error instanceof JourneyContractError
+    ? error.code
+    : isJourneyErrorCode(message) && (message.startsWith("journey_") || message === "method_not_found")
+      ? message
+      : undefined;
+  if (journeyCode) {
+    const retry = rateLimitRetry(error);
+    const envelope = journeyErrorEnvelope(journeyCode, retry
+      ? { retryAfterSeconds: Math.max(1, Math.ceil(retry.retryAfterMs / 1_000)) }
+      : {});
+    return {
+      statusCode: journeyHttpStatus(journeyCode),
+      body: {
+        error: envelope.error.code,
+        message: envelope.error.message,
+        retryable: envelope.error.retryable,
+        refresh: envelope.error.refresh,
+        ...(envelope.error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: envelope.error.retryAfterSeconds }),
+      },
+      ...(retry ? { headers: { "retry-after": String(Math.max(1, Math.ceil(retry.retryAfterMs / 1_000))) } } : {}),
+    };
+  }
 
   if (code === "epoch_persistence_unavailable" || message === "epoch_persistence_unavailable") {
     return { statusCode: 503, body: { error: "epoch_persistence_unavailable" } };
@@ -426,6 +458,28 @@ export function classifyHttpError(error: unknown): HttpErrorResponse {
   }
   if (message === "explorer_auth_invalid") {
     return { statusCode: 403, body: { error: "explorer_auth_invalid" } };
+  }
+  if (message === "player_auth_required") {
+    return { statusCode: 401, body: { error: "player_auth_required" } };
+  }
+  if (message === "continuation_identity_mismatch") {
+    return { statusCode: 403, body: { error: message } };
+  }
+  if (message === "continuation_not_found") {
+    return { statusCode: 404, body: { error: message } };
+  }
+  if (message === "continuation_already_claimed"
+    || message === "continuation_idempotency_conflict") {
+    return { statusCode: 409, body: { error: message } };
+  }
+  if (message === "continuation_expired" || message === "continuation_revoked") {
+    return { statusCode: 410, body: { error: message } };
+  }
+  if (message === "continuation_request_invalid") {
+    return { statusCode: 400, body: { error: message } };
+  }
+  if (message === "continuation_service_unavailable") {
+    return { statusCode: 503, body: { error: message } };
   }
   if (message === "community_auth_required") {
     return {

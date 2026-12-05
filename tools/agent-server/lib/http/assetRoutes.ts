@@ -75,6 +75,62 @@ function consoleAssetContentType(filePath: string) {
   return "application/octet-stream";
 }
 
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/gu, "&amp;")
+    .replace(/</gu, "&lt;")
+    .replace(/>/gu, "&gt;")
+    .replace(/"/gu, "&quot;")
+    .replace(/'/gu, "&#39;");
+}
+
+function legacyContinuationResultPath(request: AssetRouteContext["request"]) {
+  const referer = request.headers.referer?.trim();
+  if (!referer) return undefined;
+  try {
+    const url = new URL(referer, "http://epoch.invalid");
+    if (!/^\/epoch\/result\/[^/]+$/u.test(url.pathname)) return undefined;
+    const params = new URLSearchParams();
+    const shareToken = url.searchParams.get("shareToken");
+    const shareVersion = url.searchParams.get("shareVersion");
+    if (shareToken) params.set("shareToken", shareToken);
+    if (shareVersion) params.set("shareVersion", shareVersion);
+    const query = params.toString();
+    return `${url.pathname}${query ? `?${query}` : ""}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function renderLegacyContinuationGoneHtml(resultPath: string | undefined) {
+  const target = resultPath || "/epoch/world";
+  const linkLabel = resultPath ? "返回原结果页" : "返回世界记录";
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>旧续局地址已停用 · 黑曜纪元</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #0d1117; color: #f0f3f6; }
+    body { margin: 0; }
+    main { box-sizing: border-box; width: min(100% - 32px, 680px); margin: 0 auto; padding: 64px 0; }
+    h1 { margin: 0 0 20px; line-height: 1.25; font-size: clamp(2rem, 7vw, 3.5rem); }
+    p { margin: 0 0 24px; line-height: 1.75; }
+    a { display: inline-flex; min-height: 44px; align-items: center; padding: 0 18px; border-radius: 10px; background: #dce9f8; color: #111820; font-weight: 700; }
+  </style>
+</head>
+<body><main>
+  <h1>这个旧续局地址已经停用</h1>
+  <p>旧地址不会再恢复身份或创建新身份。请回到原结果页，复制页面上新的续局信息，再交给已经连接黑曜纪元 MCP 的 Agent。</p>
+  ${resultPath ? "" : "<p>浏览器没有提供原结果页地址；你可以从历史记录返回，或先查看世界记录。</p>"}
+  <a href="${escapeHtml(target)}">${linkLabel}</a>
+</main></body>
+</html>`;
+}
+
 function consoleHtmlWithBase(html: string) {
   const withCanonicalBase = html.includes("<base href=\"/epoch/web-play/\">")
     ? html
@@ -155,6 +211,18 @@ export async function handleEpochAssetRoutes(context: AssetRouteContext): Promis
     pathname === "/epoch/web-play"
     || pathname === "/epoch/web-play/"
   )) {
+    if (context.queryParams(request).has("continuation")) {
+      response.setHeader("referrer-policy", "no-referrer");
+      response.setHeader("x-robots-tag", "noindex, nofollow");
+      context.sendHtml(
+        request,
+        response,
+        410,
+        renderLegacyContinuationGoneHtml(legacyContinuationResultPath(request)),
+        allowedOrigins,
+      );
+      return true;
+    }
     context.sendHtml(request, response, 200, await readEpochConsoleHtml(context.consoleAssetBaseUrl), allowedOrigins);
     return true;
   }

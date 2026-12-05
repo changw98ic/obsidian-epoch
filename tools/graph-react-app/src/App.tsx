@@ -365,7 +365,7 @@ export default function App() {
   if (appMode === "agent") {
     return (
       <Suspense fallback={<main className="loading-page"><h1>正在加载 Agent 探索控制台</h1></main>}>
-        <AgentExplorer onBack={openMap} initialSurface="web-bridge" />
+        <AgentExplorer onBack={openMap} />
       </Suspense>
     );
   }

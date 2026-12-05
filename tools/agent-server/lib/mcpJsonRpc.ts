@@ -2,6 +2,12 @@ import { McpSessionError, type McpSession } from "./mcpSession.ts";
 import { runWithMcpRequestContext } from "./mcpRequestContext.ts";
 import type { McpSamplingClient } from "./mcpSampling.ts";
 import { getMcpPrompt, listMcpPrompts } from "./mcpPrompts.ts";
+import {
+  isJourneyErrorCode,
+  JourneyContractError,
+  journeyErrorEnvelope,
+  journeyMcpErrorCode,
+} from "./epoch/journeyMatchContracts.ts";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -142,8 +148,29 @@ export async function handleMcpJsonRpcMessage(
     }
     const messageText = errorMessage(error);
     if (messageText.startsWith("unknown_tool:")) return mcpJsonRpcErrorResponse(id, -32602, messageText);
+    const journeyCode = error instanceof JourneyContractError
+      ? error.code
+      : isJourneyErrorCode(messageText) && (messageText.startsWith("journey_") || messageText === "method_not_found")
+        ? messageText
+        : undefined;
+    if (journeyCode) {
+      const envelope = journeyErrorEnvelope(journeyCode);
+      const retryAfterMs = error instanceof JourneyContractError && Number.isSafeInteger(error.retryAfterMs)
+        ? error.retryAfterMs
+        : undefined;
+      const retryAt = error instanceof JourneyContractError ? error.retryAt : undefined;
+      return mcpJsonRpcErrorResponse(id, journeyMcpErrorCode(journeyCode), envelope.error.message, {
+        code: envelope.error.code,
+        retryable: envelope.error.retryable,
+        refresh: envelope.error.refresh,
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs, ...(retryAt ? { retryAt } : {}) }),
+      });
+    }
     if (messageText.startsWith("prompt_not_found:")) return mcpJsonRpcErrorResponse(id, -32602, messageText);
     if (messageText === "community_auth_player_required") {
+      return mcpJsonRpcErrorResponse(id, -32001, messageText);
+    }
+    if (messageText === "player_auth_required") {
       return mcpJsonRpcErrorResponse(id, -32001, messageText);
     }
     if (messageText === "mcp_bootstrap_tool_forbidden") {
@@ -170,6 +197,10 @@ export async function handleMcpJsonRpcMessage(
       return mcpJsonRpcErrorResponse(id, -32602, messageText);
     }
     if (messageText.startsWith("journey_")) return mcpJsonRpcErrorResponse(id, -32602, messageText);
+    if (messageText.startsWith("continuation_")) return mcpJsonRpcErrorResponse(id, -32602, messageText);
+    if (isRecord(error) && error.code === -32602) {
+      return mcpJsonRpcErrorResponse(id, -32602, messageText);
+    }
     return mcpJsonRpcErrorResponse(id, -32603, "internal_error", { message: messageText });
   }
 }
