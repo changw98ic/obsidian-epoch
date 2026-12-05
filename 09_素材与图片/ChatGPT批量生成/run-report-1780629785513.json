@@ -1,0 +1,41 @@
+{
+  "jobs": {
+    "createdAt": "2026-06-05T03:22:48.160Z",
+    "root": "/Users/chengwen/Documents/黑曜纪元",
+    "mode": "run",
+    "types": [
+      "front"
+    ],
+    "creatures": [
+      {
+        "name": "剪梦剑螂",
+        "faction": "斩念剑庭",
+        "threat": "C",
+        "base": [
+          "月白青墨",
+          "钻石白"
+        ],
+        "ecology": "梦念清理",
+        "visualStyle": "宣纸水墨",
+        "hasImages": false,
+        "filePath": "04_异化生物/剪梦剑螂.md",
+        "outputs": {
+          "front": "09_素材与图片/ChatGPT批量生成/results/剪梦剑螂_正面设定图.png",
+          "card": "09_素材与图片/ChatGPT批量生成/results/剪梦剑螂_档案卡.png"
+        },
+        "prompts": {
+          "front": "请直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》势力低级生物「剪梦剑螂」的正面设定图。\n\n画面：单只生物，正面站姿或正面爬伏姿态，主体居中，完整露出头部、身体、四肢/足/翅/尾等关键结构。背景使用中性浅灰、浅纸色或透明感浅底，不要模仿档案卡背景，不要大面积主题色背景。画面不要标题和大段文字，最多只允许很小的手写标注，不能遮挡主体。\n\n风格：高完成度暗黑奇幻手绘涂鸦设定图，粗粝墨线、刮擦、污渍、手工设定稿质感；不是儿童涂鸦，不要过度写实照片感，不要二次元。\n\n配色：宣纸白、墨黑、雾青、月白为主，水墨飞白和纸面污渍；背景浅纸色，不要日式浮世绘、鸟居或和服元素。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、主体过黑、背景抢主体、多只生物。\n\n生物数据：\n- 名称：剪梦剑螂\n- 所属势力：斩念剑庭\n- 威胁等级：C\n- 基底色：月白青墨 / 钻石白\n- 生态定位：梦念清理\n- 一句话简介：前肢如细剑的白壳螳螂，专门剪断梦境污染和多余执念。\n\n外观设定：\n体型约半臂长，整体修长直立，背线像一柄折起的细剑，静止时几乎像白瓷剑架。 头部呈细窄面具状，没有明显口器，只在面具中央有一条竖向青墨裂线。 复眼被压成两片斜长月白镜面，眼下有浅淡墨痕，像未干的剑意。 身体胸腹通体瓷白，腹部沿中线生出青墨剑纹，末端收成锋利短尾。 前肢薄而锋利，外缘像两把半透明小剑，内侧有细密锯齿，用来剪断梦念丝。 后足细长而稳，关节呈白玉色；主色为月白、青墨和少量冷银光。\n",
+          "card": "请基于上一张「剪梦剑螂」正面设定图中的同一只生物，直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》生物档案卡素材，竖版 9:16。主体形象必须和上一张正面设定图一致，不要重新设计成另一只。\n\n卡片风格：暗黑奇幻手绘涂鸦档案卡，高完成度、粗粝墨线、污渍纸面、手工排版、档案感。整体亮度提高，主体清楚，文字区和插图区分明。\n\n配色：宣纸白、墨黑、雾青、月白为主，水墨飞白和纸面污渍；背景浅纸色，不要日式浮世绘、鸟居或和服元素。\n\n版式：顶部大标题「剪梦剑螂」，副标题「势力低级生物 / C级」，显示所属势力「斩念剑庭」。中部包含主体小图和 4 到 6 个局部特征小格。底部有属性格。中文尽量大、清晰、高对比；不要小字堆满页面。\n\n局部特征优先画：\n- 剪梦：能切断低阶梦魇、幻术和寄生念头。\n- 静默伏击：在完全安静的环境中几乎无法被感知。\n- 剑纹共鸣：靠近剑庭弟子时，行动会被剑气短暂加速。\n- 可利用素材：剑螂前肢可磨成斩梦针，翅粉能短暂压制噩梦。\n- 弱点：惧怕强烈情绪爆发；愤怒、狂喜或悲恸会让它们误判目标，甚至剪断无害记忆。\n\n底部信息：\n- 分类：势力低级生物 / 剑冢守虫 / 梦念清理者\n- 生态：梦念清理\n- 行为：平时栖在剑冢、静室和无梦弟子的枕边。它们不吃肉，只啃食人在睡梦中溢出的杂念。\n- 可利用：剑螂前肢可磨成斩梦针，翅粉能短暂压制噩梦。\n- 弱点：惧怕强烈情绪爆发；愤怒、狂喜或悲恸会让它们误判目标，甚至剪断无害记忆。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、纯黑糊成一团、背景抢主体。\n"
+        }
+      }
+    ]
+  },
+  "report": [
+    {
+      "id": "剪梦剑螂_v001",
+      "creature": "剪梦剑螂",
+      "status": "failed",
+      "error": "browserType.launchPersistentContext: Target page, context or browser has been closed\nBrowser logs:\n\n<launching> /Users/chengwen/.cloakbrowser/chromium-145.0.7632.109.2/Chromium.app/Contents/MacOS/Chromium --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --disable-infobars --disable-search-engine-choice-screen --disable-sync --no-sandbox --no-sandbox --fingerprint=19227 --fingerprint-platform=macos --ignore-gpu-blocklist --user-data-dir=/Users/chengwen/.cloakbrowser-profiles/chatgpt --remote-debugging-pipe about:blank\n<launched> pid=72231\nCall log:\n\u001b[2m  - <launching> /Users/chengwen/.cloakbrowser/chromium-145.0.7632.109.2/Chromium.app/Contents/MacOS/Chromium --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --disable-infobars --disable-search-engine-choice-screen --disable-sync --no-sandbox --no-sandbox --fingerprint=19227 --fingerprint-platform=macos --ignore-gpu-blocklist --user-data-dir=/Users/chengwen/.cloakbrowser-profiles/chatgpt --remote-debugging-pipe about:blank\u001b[22m\n\u001b[2m  - <launched> pid=72231\u001b[22m\n\u001b[2m  - [pid=72231] <gracefully close start>\u001b[22m\n\u001b[2m  - [pid=72231] <kill>\u001b[22m\n\u001b[2m  - [pid=72231] <will force kill>\u001b[22m\n\u001b[2m  - [pid=72231] exception while trying to kill process: Error: kill EPERM\u001b[22m\n\u001b[2m  - [pid=72231] <process did exit: exitCode=null, signal=SIGKILL>\u001b[22m\n\u001b[2m  - [pid=72231] starting temporary directories cleanup\u001b[22m\n\u001b[2m  - [pid=72231] finished temporary directories cleanup\u001b[22m\n\u001b[2m  - [pid=72231] <gracefully close end>\u001b[22m\n"
+    }
+  ]
+}

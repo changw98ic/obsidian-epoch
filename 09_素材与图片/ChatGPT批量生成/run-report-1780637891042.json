@@ -1,0 +1,251 @@
+{
+  "jobs": {
+    "createdAt": "2026-06-05T05:26:44.615Z",
+    "root": "/Users/chengwen/Documents/黑曜纪元",
+    "mode": "run",
+    "types": [
+      "front",
+      "card"
+    ],
+    "creatures": [
+      {
+        "name": "圣银钉鹿",
+        "faction": "圣银审判庭",
+        "threat": "C",
+        "base": [
+          "钻石白",
+          "血红"
+        ],
+        "ecology": "猎巫巡兽",
+        "visualStyle": "银白审判档案",
+        "hasImages": false,
+        "filePath": "04_异化生物/圣银钉鹿.md",
+        "outputs": {
+          "front": "09_素材与图片/ChatGPT批量生成/results/圣银钉鹿/圣银钉鹿_正面设定图.png",
+          "card": "09_素材与图片/ChatGPT批量生成/results/圣银钉鹿/圣银钉鹿_档案卡.png"
+        },
+        "prompts": {
+          "front": "请直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》势力低级生物「圣银钉鹿」的正面设定图。\n\n画面：单只生物，正面站姿或正面爬伏姿态，主体居中，完整露出头部、身体、四肢/足/翅/尾等关键结构。背景使用中性浅灰、浅纸色或透明感浅底，不要模仿档案卡背景，不要大面积主题色背景。画面不要标题和大段文字，最多只允许很小的手写标注，不能遮挡主体。\n\n风格：高完成度暗黑奇幻手绘涂鸦设定图，粗粝墨线、刮擦、污渍、手工设定稿质感；不是儿童涂鸦，不要过度写实照片感，不要二次元。\n\n配色：钻石白、冷银、血红祷火为主，带火刑烙痕、净盐粉尘和教会审判档案感；背景保持浅灰纸面或低饱和石墙，不要赛博蓝图。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、主体过黑、背景抢主体、多只生物。\n\n生物数据：\n- 名称：圣银钉鹿\n- 所属势力：圣银审判庭\n- 威胁等级：C\n- 基底色：钻石白 / 血红\n- 生态定位：猎巫巡兽\n- 一句话简介：角枝被圣银钉替换的审判巡兽，用净盐蹄圈封住异端退路。\n\n外观设定：\n体型如半大白鹿，胸腔窄而高，颈部修长，站姿端正，像被训练成活体审判仪仗。 头骨轮廓清秀但缺少柔和表情，眼窝内燃着血红祷火，额心钉有小型圣徽。 鹿角不是骨质枝杈，而是一排排向外生长的圣银长钉，钉根处有红色烧灼痕。 白色鹿皮被火刑烙痕切成十字纹，背脊和肩胛处有银线缝合的祷文带。 四蹄套着净盐蹄圈，落地会留下浅白圆痕；尾部短小，末端像烧焦的白绒。 主色为钻石白、冷银和血红祷火，避免画成猎犬或普通驯鹿。\n",
+          "card": "请基于上一张「圣银钉鹿」正面设定图中的同一只生物，直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》生物档案卡素材，竖版 9:16。主体形象必须和上一张正面设定图一致，不要重新设计成另一只。\n\n卡片风格：暗黑奇幻手绘涂鸦档案卡，高完成度、粗粝墨线、污渍纸面、手工排版、档案感。整体亮度提高，主体清楚，文字区和插图区分明。\n\n配色：钻石白、冷银、血红祷火为主，带火刑烙痕、净盐粉尘和教会审判档案感；背景保持浅灰纸面或低饱和石墙，不要赛博蓝图。\n\n版式：顶部大标题「圣银钉鹿」，副标题「势力低级生物 / C级」，显示所属势力「圣银审判庭」。中部包含主体小图和 4 到 6 个局部特征小格。底部有属性格。中文尽量大、清晰、高对比；不要小字堆满页面。\n\n局部特征优先画：\n- 钉角定罪：低头冲撞时以圣银角钉刺入影子，短暂固定目标的施法姿势。\n- 净盐蹄圈：绕行一周后在地面留下盐白圆痕，削弱低阶诅咒、孢子污染和血契痕迹。\n- 审判钟感：能感知审判庭圣徽、钟声和火刑架残留的净化仪式方向。\n- 可利用素材：圣银角钉可作为低阶反污染弹芯，蹄下净盐可短暂阻断污染蔓延。\n- 弱点：过度依赖审判庭标记与钟声；狭窄巷道会限制角钉转向，伪造圣徽可让它陷入迟滞。\n\n底部信息：\n- 分类：势力低级生物 / 猎巫巡兽 / 净化看守\n- 生态：猎巫巡兽\n- 行为：在火刑场、教堂庭院和被封锁的林道间缓慢巡行。它们不会主动追逐所有逃跑者，只会沿审判钟声和圣徽标记围住被定罪目标。\n- 可利用：圣银角钉可作为低阶反污染弹芯，蹄下净盐可短暂阻断污染蔓延。\n- 弱点：过度依赖审判庭标记与钟声；狭窄巷道会限制角钉转向，伪造圣徽可让它陷入迟滞。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、纯黑糊成一团、背景抢主体。\n"
+        }
+      },
+      {
+        "name": "炉牙火豚",
+        "faction": "火纹氏族",
+        "threat": "D",
+        "base": [
+          "血红",
+          "锈黑"
+        ],
+        "ecology": "熔炉杂役",
+        "visualStyle": "黑底涂鸦档案",
+        "hasImages": false,
+        "filePath": "04_异化生物/炉牙火豚.md",
+        "outputs": {
+          "front": "09_素材与图片/ChatGPT批量生成/results/炉牙火豚/炉牙火豚_正面设定图.png",
+          "card": "09_素材与图片/ChatGPT批量生成/results/炉牙火豚/炉牙火豚_档案卡.png"
+        },
+        "prompts": {
+          "front": "请直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》势力低级生物「炉牙火豚」的正面设定图。\n\n画面：单只生物，正面站姿或正面爬伏姿态，主体居中，完整露出头部、身体、四肢/足/翅/尾等关键结构。背景使用中性浅灰、浅纸色或透明感浅底，不要模仿档案卡背景，不要大面积主题色背景。画面不要标题和大段文字，最多只允许很小的手写标注，不能遮挡主体。\n\n风格：高完成度暗黑奇幻手绘涂鸦设定图，粗粝墨线、刮擦、污渍、手工设定稿质感；不是儿童涂鸦，不要过度写实照片感，不要二次元。\n\n配色：骨白、血红、腐绿、锈黑或幽紫点缀，粗粝喷漆和刮擦；主体亮度要足够，不要黑成一团。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、主体过黑、背景抢主体、多只生物。\n\n生物数据：\n- 名称：炉牙火豚\n- 所属势力：火纹氏族\n- 威胁等级：D\n- 基底色：血红 / 锈黑\n- 生态定位：熔炉杂役\n- 一句话简介：长着黑铁獠牙的小型火山兽，替火纹氏族拖炭、点炉和冲撞敌阵。\n\n外观设定：\n体型如矮壮野猪，肩部厚重，四肢短粗，奔跑时像一团贴地滚动的炭火。 头部宽钝，额骨隆起，鼻盘漆黑开裂，鼻孔持续喷出红色火星和热灰。 两根獠牙像刚从炉膛取出的黑铁钩，牙根处发红，表面有火纹氏族刻痕。 皮肤覆盖火山岩斑和锈黑硬痂，裂缝里透出暗红热光，背部有短硬炭鬃。 蹄子像烧红后冷却的铁块，尾巴短卷，尾端带一枚小火炭瘤。 主色为血红炉光、锈黑岩皮和焦炭灰，外形要重、热、低矮。\n",
+          "card": "请基于上一张「炉牙火豚」正面设定图中的同一只生物，直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》生物档案卡素材，竖版 9:16。主体形象必须和上一张正面设定图一致，不要重新设计成另一只。\n\n卡片风格：暗黑奇幻手绘涂鸦档案卡，高完成度、粗粝墨线、污渍纸面、手工排版、档案感。整体亮度提高，主体清楚，文字区和插图区分明。\n\n配色：骨白、血红、腐绿、锈黑或幽紫点缀，粗粝喷漆和刮擦；主体亮度要足够，不要黑成一团。\n\n版式：顶部大标题「炉牙火豚」，副标题「势力低级生物 / D级」，显示所属势力「火纹氏族」。中部包含主体小图和 4 到 6 个局部特征小格。底部有属性格。中文尽量大、清晰、高对比；不要小字堆满页面。\n\n局部特征优先画：\n- 炉腹蓄火：吞食炭块后可短暂喷吐低温熔焰。\n- 獠牙开炉：能撞开铁门、薄甲和半凝固矿渣。\n- 战鼓狂奔：听到火纹战鼓时速度与痛觉耐受上升。\n- 可利用素材：炉牙可做火符刻刀，胃石能稳定低阶熔岩符文。\n- 弱点：怕骤冷、深水和长时间寂静；火焰熄灭后会变得笨重嗜睡。\n\n底部信息：\n- 分类：势力低级生物 / 熔炉杂役 / 燃烧突进兽\n- 生态：熔炉杂役\n- 行为：平时在熔炉旁拖运炭块，战斗时会被战鼓激怒，低头冲向最近的冷金属或活物。它们喜欢睡在未冷却的铁砧下。\n- 可利用：炉牙可做火符刻刀，胃石能稳定低阶熔岩符文。\n- 弱点：怕骤冷、深水和长时间寂静；火焰熄灭后会变得笨重嗜睡。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、纯黑糊成一团、背景抢主体。\n"
+        }
+      },
+      {
+        "name": "符芯傀犬",
+        "faction": "万机符宗",
+        "threat": "D",
+        "base": [
+          "暗金",
+          "锈黑"
+        ],
+        "ecology": "符箓傀儡",
+        "visualStyle": "锈黑工业档案",
+        "hasImages": false,
+        "filePath": "04_异化生物/符芯傀犬.md",
+        "outputs": {
+          "front": "09_素材与图片/ChatGPT批量生成/results/符芯傀犬/符芯傀犬_正面设定图.png",
+          "card": "09_素材与图片/ChatGPT批量生成/results/符芯傀犬/符芯傀犬_档案卡.png"
+        },
+        "prompts": {
+          "front": "请直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》势力低级生物「符芯傀犬」的正面设定图。\n\n画面：单只生物，正面站姿或正面爬伏姿态，主体居中，完整露出头部、身体、四肢/足/翅/尾等关键结构。背景使用中性浅灰、浅纸色或透明感浅底，不要模仿档案卡背景，不要大面积主题色背景。画面不要标题和大段文字，最多只允许很小的手写标注，不能遮挡主体。\n\n风格：高完成度暗黑奇幻手绘涂鸦设定图，粗粝墨线、刮擦、污渍、手工设定稿质感；不是儿童涂鸦，不要过度写实照片感，不要二次元。\n\n配色：锈黑、黄铜、骨白灰和少量蒸汽冷光为主，带铆钉、玻璃、管道和旧实验室污渍；主体要清楚，不要机械细节糊成黑块。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、主体过黑、背景抢主体、多只生物。\n\n生物数据：\n- 名称：符芯傀犬\n- 所属势力：万机符宗\n- 威胁等级：D\n- 基底色：暗金 / 锈黑\n- 生态定位：符箓傀儡\n- 一句话简介：贴满黄符芯片的四足机械傀儡，用来巡逻阵法边界与追踪灵力残迹。\n\n外观设定：\n体型近似瘦长猎犬，但比例更像木骨傀儡，身体胸腹空瘪，关节由铜轴和黑铁铆环连接。 头部没有眼睛，额骨位置嵌着一枚旋转铜符，符芯像机械罗盘一样不停校准方向。 吻部由符木和铁片拼成，口中藏有短小符钉，张口时可见暗金符线发亮。 背脊排列三到七面小型阵旗，旗面破旧，奔跑时拖出烧焦符灰和黑色机油。 四足细长，足爪像书写用的铁笔尖，落地会划出短暂阵纹。 主色为暗金符光、锈黑机骨和焦黄符纸，保留犬型，但必须明显是傀儡。\n",
+          "card": "请基于上一张「符芯傀犬」正面设定图中的同一只生物，直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》生物档案卡素材，竖版 9:16。主体形象必须和上一张正面设定图一致，不要重新设计成另一只。\n\n卡片风格：暗黑奇幻手绘涂鸦档案卡，高完成度、粗粝墨线、污渍纸面、手工排版、档案感。整体亮度提高，主体清楚，文字区和插图区分明。\n\n配色：锈黑、黄铜、骨白灰和少量蒸汽冷光为主，带铆钉、玻璃、管道和旧实验室污渍；主体要清楚，不要机械细节糊成黑块。\n\n版式：顶部大标题「符芯傀犬」，副标题「势力低级生物 / D级」，显示所属势力「万机符宗」。中部包含主体小图和 4 到 6 个局部特征小格。底部有属性格。中文尽量大、清晰、高对比；不要小字堆满页面。\n\n局部特征优先画：\n- 符嗅追踪：能追踪一天内留下的法力、血气和电子信号残留。\n- 阵钉合围：用口中符钉临时组成小型困阵，减缓目标移动。\n- 飞剑接口：可为低阶飞剑无人机提供定位坐标。\n- 可利用素材：胸腔符芯可拆作低阶符箓芯片，齿轮脊骨可回收为傀儡零件。\n- 弱点：符芯怕强磁、潮湿与反向咒文；额符被撕下后会进入短暂盲跑状态，容易误咬同伴。\n\n底部信息：\n- 分类：势力低级生物 / 符箓傀儡 / 巡逻型\n- 生态：符箓傀儡\n- 行为：通常三到五只成组沿阵法边缘巡逻，会反复嗅闻地面灵压残痕。发现入侵者后不直接扑咬，而是先绕圈钉下符钉，等待后方傀儡或修士赶来。\n- 可利用：胸腔符芯可拆作低阶符箓芯片，齿轮脊骨可回收为傀儡零件。\n- 弱点：符芯怕强磁、潮湿与反向咒文；额符被撕下后会进入短暂盲跑状态，容易误咬同伴。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、纯黑糊成一团、背景抢主体。\n"
+        }
+      },
+      {
+        "name": "蒸魂瓶俑",
+        "faction": "灰烬炼金会",
+        "threat": "D",
+        "base": [
+          "锈黑",
+          "骨白灰"
+        ],
+        "ecology": "炼金实验杂役",
+        "visualStyle": "锈黑工业档案",
+        "hasImages": false,
+        "filePath": "04_异化生物/蒸魂瓶俑.md",
+        "outputs": {
+          "front": "09_素材与图片/ChatGPT批量生成/results/蒸魂瓶俑/蒸魂瓶俑_正面设定图.png",
+          "card": "09_素材与图片/ChatGPT批量生成/results/蒸魂瓶俑/蒸魂瓶俑_档案卡.png"
+        },
+        "prompts": {
+          "front": "请直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》势力低级生物「蒸魂瓶俑」的正面设定图。\n\n画面：单只生物，正面站姿或正面爬伏姿态，主体居中，完整露出头部、身体、四肢/足/翅/尾等关键结构。背景使用中性浅灰、浅纸色或透明感浅底，不要模仿档案卡背景，不要大面积主题色背景。画面不要标题和大段文字，最多只允许很小的手写标注，不能遮挡主体。\n\n风格：高完成度暗黑奇幻手绘涂鸦设定图，粗粝墨线、刮擦、污渍、手工设定稿质感；不是儿童涂鸦，不要过度写实照片感，不要二次元。\n\n配色：锈黑、黄铜、骨白灰和少量蒸汽冷光为主，带铆钉、玻璃、管道和旧实验室污渍；主体要清楚，不要机械细节糊成黑块。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、主体过黑、背景抢主体、多只生物。\n\n生物数据：\n- 名称：蒸魂瓶俑\n- 所属势力：灰烬炼金会\n- 威胁等级：D\n- 基底色：锈黑 / 骨白灰\n- 生态定位：炼金实验杂役\n- 一句话简介：由玻璃瓶、黄铜肢架和残魂蒸汽组装的小型炼金杂役。\n\n外观设定：\n体型约半人高，躯干是一只厚玻璃药瓶，瓶壁被黄铜箍和锈黑铆钉固定。 瓶内翻涌灰白蒸汽，偶尔浮出模糊人脸和指印，像未炼尽的残魂贴在玻璃内侧。 头部不是脸，而是一枚圆形压力表，表盘发黄，指针会随恐惧、命令和高温抽搐。 四肢细如黄铜蜘蛛腿，关节处有小阀门，行动时喷出短促蒸汽。 背后接着一根软管尾巴，尾端有收魂吸嘴，可在地面拖出灰烬线。 主色为骨白蒸汽、锈黑金属和暗黄玻璃，轮廓应像炼金瓶与陶俑混合体。\n",
+          "card": "请基于上一张「蒸魂瓶俑」正面设定图中的同一只生物，直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》生物档案卡素材，竖版 9:16。主体形象必须和上一张正面设定图一致，不要重新设计成另一只。\n\n卡片风格：暗黑奇幻手绘涂鸦档案卡，高完成度、粗粝墨线、污渍纸面、手工排版、档案感。整体亮度提高，主体清楚，文字区和插图区分明。\n\n配色：锈黑、黄铜、骨白灰和少量蒸汽冷光为主，带铆钉、玻璃、管道和旧实验室污渍；主体要清楚，不要机械细节糊成黑块。\n\n版式：顶部大标题「蒸魂瓶俑」，副标题「势力低级生物 / D级」，显示所属势力「灰烬炼金会」。中部包含主体小图和 4 到 6 个局部特征小格。底部有属性格。中文尽量大、清晰、高对比；不要小字堆满页面。\n\n局部特征优先画：\n- 残魂抽吸：能吸走刚死亡目标周围的微量魂雾。\n- 蒸汽遮眼：受击时喷出灰白蒸汽，短暂遮挡视线。\n- 自我封瓶：遇到污染泄漏会把自己塞进裂口，充当一次性堵漏器。\n- 可利用素材：瓶内残魂冷凝液可作灵魂显影剂，黄铜肢架可回收为炼金义体零件。\n- 弱点：玻璃躯干脆弱；压力表被敲坏后会持续升压，最终自爆成灵魂碎雾。\n\n底部信息：\n- 分类：势力低级生物 / 人造生命 / 实验室清道夫\n- 生态：炼金实验杂役\n- 行为：负责搬运试剂、擦洗血迹和收集实验失败后的残魂碎屑。它们会模仿炼金师语气说话，但语义经常来自不同死者的混合记忆。\n- 可利用：瓶内残魂冷凝液可作灵魂显影剂，黄铜肢架可回收为炼金义体零件。\n- 弱点：玻璃躯干脆弱；压力表被敲坏后会持续升压，最终自爆成灵魂碎雾。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、纯黑糊成一团、背景抢主体。\n"
+        }
+      },
+      {
+        "name": "钉环祈虫",
+        "faction": "铆钉修女",
+        "threat": "D",
+        "base": [
+          "锈黑",
+          "钻石白"
+        ],
+        "ecology": "工业苦修虫",
+        "visualStyle": "锈黑工业档案",
+        "hasImages": false,
+        "filePath": "04_异化生物/钉环祈虫.md",
+        "outputs": {
+          "front": "09_素材与图片/ChatGPT批量生成/results/钉环祈虫/钉环祈虫_正面设定图.png",
+          "card": "09_素材与图片/ChatGPT批量生成/results/钉环祈虫/钉环祈虫_档案卡.png"
+        },
+        "prompts": {
+          "front": "请直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》势力低级生物「钉环祈虫」的正面设定图。\n\n画面：单只生物，正面站姿或正面爬伏姿态，主体居中，完整露出头部、身体、四肢/足/翅/尾等关键结构。背景使用中性浅灰、浅纸色或透明感浅底，不要模仿档案卡背景，不要大面积主题色背景。画面不要标题和大段文字，最多只允许很小的手写标注，不能遮挡主体。\n\n风格：高完成度暗黑奇幻手绘涂鸦设定图，粗粝墨线、刮擦、污渍、手工设定稿质感；不是儿童涂鸦，不要过度写实照片感，不要二次元。\n\n配色：锈黑、黄铜、骨白灰和少量蒸汽冷光为主，带铆钉、玻璃、管道和旧实验室污渍；主体要清楚，不要机械细节糊成黑块。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、主体过黑、背景抢主体、多只生物。\n\n生物数据：\n- 名称：钉环祈虫\n- 所属势力：铆钉修女\n- 威胁等级：D\n- 基底色：锈黑 / 钻石白\n- 生态定位：工业苦修虫\n- 一句话简介：腹部穿满细小铁环的管道虫，用摩擦声替铆钉修女完成机械祈祷。\n\n外观设定：\n体型为一臂长的灰白色大蜈蚣，背部扁平，身体分节清楚，节片边缘镶着锈黑铆钉。 头部被一圈小型金属光环勒住，没有眼睛，只有三枚像修女钉扣的白色感光点。 腹侧嵌着一排排铁环，铁环与肉节穿在一起，移动时互相刮擦发出低声祷告般的噪音。 每节两侧长出细短机械足，足尖像缝针，可爬过管壁和教堂铁栏。 尾端拖着一根断裂念珠链，链上挂着微小痛觉铃。 主色为钻石白甲片、锈黑铁环和少量冷银反光，形态要像苦修器具化的虫。\n",
+          "card": "请基于上一张「钉环祈虫」正面设定图中的同一只生物，直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》生物档案卡素材，竖版 9:16。主体形象必须和上一张正面设定图一致，不要重新设计成另一只。\n\n卡片风格：暗黑奇幻手绘涂鸦档案卡，高完成度、粗粝墨线、污渍纸面、手工排版、档案感。整体亮度提高，主体清楚，文字区和插图区分明。\n\n配色：锈黑、黄铜、骨白灰和少量蒸汽冷光为主，带铆钉、玻璃、管道和旧实验室污渍；主体要清楚，不要机械细节糊成黑块。\n\n版式：顶部大标题「钉环祈虫」，副标题「势力低级生物 / D级」，显示所属势力「铆钉修女」。中部包含主体小图和 4 到 6 个局部特征小格。底部有属性格。中文尽量大、清晰、高对比；不要小字堆满页面。\n\n局部特征优先画：\n- 痛觉感应：能定位附近受伤、过载或被刑具固定的目标。\n- 管道缝合：分泌铁灰色黏液，临时封住漏油管道与裂开的义体接口。\n- 祈声干扰：群体摩擦声可扰乱低级机械指令。\n- 可利用素材：虫壳铁环可做低阶痛觉传感器，腹膜可缝合机械圣痕。\n- 弱点：怕润滑油和完全无痛的合成躯体；铁环被磁化后会互相锁死。\n\n底部信息：\n- 分类：势力低级生物 / 工业苦修虫 / 痛觉警报\n- 生态：工业苦修虫\n- 行为：常栖于工厂管道、修女武器架和苦修室墙缝。它们会主动爬向疼痛最强的地方，把异常痛觉反馈给修女。\n- 可利用：虫壳铁环可做低阶痛觉传感器，腹膜可缝合机械圣痕。\n- 弱点：怕润滑油和完全无痛的合成躯体；铁环被磁化后会互相锁死。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、纯黑糊成一团、背景抢主体。\n"
+        }
+      },
+      {
+        "name": "雾鳞环蛇",
+        "faction": "蛇环海族",
+        "threat": "C",
+        "base": [
+          "雾绿腐生",
+          "深黑不可名状"
+        ],
+        "ecology": "海雾巡游",
+        "visualStyle": "黑底涂鸦档案",
+        "hasImages": false,
+        "filePath": "04_异化生物/雾鳞环蛇.md",
+        "outputs": {
+          "front": "09_素材与图片/ChatGPT批量生成/results/雾鳞环蛇/雾鳞环蛇_正面设定图.png",
+          "card": "09_素材与图片/ChatGPT批量生成/results/雾鳞环蛇/雾鳞环蛇_档案卡.png"
+        },
+        "prompts": {
+          "front": "请直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》势力低级生物「雾鳞环蛇」的正面设定图。\n\n画面：单只生物，正面站姿或正面爬伏姿态，主体居中，完整露出头部、身体、四肢/足/翅/尾等关键结构。背景使用中性浅灰、浅纸色或透明感浅底，不要模仿档案卡背景，不要大面积主题色背景。画面不要标题和大段文字，最多只允许很小的手写标注，不能遮挡主体。\n\n风格：高完成度暗黑奇幻手绘涂鸦设定图，粗粝墨线、刮擦、污渍、手工设定稿质感；不是儿童涂鸦，不要过度写实照片感，不要二次元。\n\n配色：骨白、血红、腐绿、锈黑或幽紫点缀，粗粝喷漆和刮擦；主体亮度要足够，不要黑成一团。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、主体过黑、背景抢主体、多只生物。\n\n生物数据：\n- 名称：雾鳞环蛇\n- 所属势力：蛇环海族\n- 威胁等级：C\n- 基底色：雾绿腐生 / 深黑不可名状\n- 生态定位：海雾巡游\n- 一句话简介：在长船底部与海雾边界游动的小型海蛇，咬痕会形成闭合符环。\n\n外观设定：\n体型细长柔软，长度约一臂到一人高，盘起时会自然形成几个同心圆环。 头部狭长，眼睛被雾膜覆盖，只有近距离能看见深黑针状瞳孔。 青黑鳞片在雾中几乎透明，鳞缘带腐绿色潮光，离开水雾后会显出油亮黑色。 头骨两侧长有环形骨刺，像两枚残缺耳环，用来感知雾中的祭品方位。 尾端扁平如小桨，游动或爬行时会留下闭合涟漪，涟漪短暂悬在空气或水面。 主色为雾绿、青黑和不可名状的深色反光，不能画成鲜艳毒蛇。\n",
+          "card": "请基于上一张「雾鳞环蛇」正面设定图中的同一只生物，直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》生物档案卡素材，竖版 9:16。主体形象必须和上一张正面设定图一致，不要重新设计成另一只。\n\n卡片风格：暗黑奇幻手绘涂鸦档案卡，高完成度、粗粝墨线、污渍纸面、手工排版、档案感。整体亮度提高，主体清楚，文字区和插图区分明。\n\n配色：骨白、血红、腐绿、锈黑或幽紫点缀，粗粝喷漆和刮擦；主体亮度要足够，不要黑成一团。\n\n版式：顶部大标题「雾鳞环蛇」，副标题「势力低级生物 / C级」，显示所属势力「蛇环海族」。中部包含主体小图和 4 到 6 个局部特征小格。底部有属性格。中文尽量大、清晰、高对比；不要小字堆满页面。\n\n局部特征优先画：\n- 环咬标记：咬痕会形成符环，使目标在海雾中持续暴露位置。\n- 雾中换位：在浓雾与水面交界处能短距离闪游。\n- 群蛇闭锁：多条环蛇绕行可制造小范围迷航。\n- 可利用素材：雾鳞可炼制短效水下呼吸符，毒腺可调配边界麻痹毒。\n- 弱点：怕干燥、淡水和高频声呐；离开海雾后鳞片会迅速失去隐形效果。\n\n底部信息：\n- 分类：势力低级生物 / 海雾巡游 / 祭品押送\n- 生态：海雾巡游\n- 行为：它们跟随蛇环海族长船，负责看守祭品、标记敌船和咬断潜水者脚筋。被放生的环蛇会自动寻找最近的海雾祭坛。\n- 可利用：雾鳞可炼制短效水下呼吸符，毒腺可调配边界麻痹毒。\n- 弱点：怕干燥、淡水和高频声呐；离开海雾后鳞片会迅速失去隐形效果。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、纯黑糊成一团、背景抢主体。\n"
+        }
+      },
+      {
+        "name": "魂灯纸吏",
+        "faction": "幽都鬼箓司",
+        "threat": "D",
+        "base": [
+          "骨白灰"
+        ],
+        "ecology": "死亡行政杂役",
+        "visualStyle": "宣纸水墨",
+        "hasImages": false,
+        "filePath": "04_异化生物/魂灯纸吏.md",
+        "outputs": {
+          "front": "09_素材与图片/ChatGPT批量生成/results/魂灯纸吏/魂灯纸吏_正面设定图.png",
+          "card": "09_素材与图片/ChatGPT批量生成/results/魂灯纸吏/魂灯纸吏_档案卡.png"
+        },
+        "prompts": {
+          "front": "请直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》势力低级生物「魂灯纸吏」的正面设定图。\n\n画面：单只生物，正面站姿或正面爬伏姿态，主体居中，完整露出头部、身体、四肢/足/翅/尾等关键结构。背景使用中性浅灰、浅纸色或透明感浅底，不要模仿档案卡背景，不要大面积主题色背景。画面不要标题和大段文字，最多只允许很小的手写标注，不能遮挡主体。\n\n风格：高完成度暗黑奇幻手绘涂鸦设定图，粗粝墨线、刮擦、污渍、手工设定稿质感；不是儿童涂鸦，不要过度写实照片感，不要二次元。\n\n配色：宣纸白、墨黑、雾青、月白为主，水墨飞白和纸面污渍；背景浅纸色，不要日式浮世绘、鸟居或和服元素。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、主体过黑、背景抢主体、多只生物。\n\n生物数据：\n- 名称：魂灯纸吏\n- 所属势力：幽都鬼箓司\n- 威胁等级：D\n- 基底色：骨白灰\n- 生态定位：死亡行政杂役\n- 一句话简介：提着微弱魂灯的纸扎小吏，负责在异常死亡现场登记亡名。\n\n外观设定：\n体型如幼童到半人高，身体由泛黄纸扎成，四肢轻薄，站立时会被阴风吹得微微晃动。 头部是扁平纸面，脸上只有墨画官印、一条竖线嘴和两点淡灰眼痕，没有真实五官。 关节处用细铜铃和纸钉固定，每走一步都会发出很轻的铃声，像远处丧仪。 胸腔被剪成小窗，里面悬着一盏豆大魂火，火色由骨白转为青灰。 袖口与下摆像纸钱边缘，破损处露出竹篾骨架和细小阴箓。 主色为骨白黄纸、淡墨黑和微弱魂火青，外形必须纸扎而非布偶。\n",
+          "card": "请基于上一张「魂灯纸吏」正面设定图中的同一只生物，直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》生物档案卡素材，竖版 9:16。主体形象必须和上一张正面设定图一致，不要重新设计成另一只。\n\n卡片风格：暗黑奇幻手绘涂鸦档案卡，高完成度、粗粝墨线、污渍纸面、手工排版、档案感。整体亮度提高，主体清楚，文字区和插图区分明。\n\n配色：宣纸白、墨黑、雾青、月白为主，水墨飞白和纸面污渍；背景浅纸色，不要日式浮世绘、鸟居或和服元素。\n\n版式：顶部大标题「魂灯纸吏」，副标题「势力低级生物 / D级」，显示所属势力「幽都鬼箓司」。中部包含主体小图和 4 到 6 个局部特征小格。底部有属性格。中文尽量大、清晰、高对比；不要小字堆满页面。\n\n局部特征优先画：\n- 亡名登记：能记录刚死之人的姓名、死因和最后一段执念。\n- 魂火引路：在阴气重的地方为亡魂开出短小路径。\n- 纸躯折避：受到物理攻击时能折成纸片躲过一次伤害。\n- 可利用素材：魂灯灰可暂时显影死者脚印，纸骨可写一次性阴箓。\n- 弱点：怕雨水、明火和活人主动赠名；若被写上假官印，会被错误调度。\n\n底部信息：\n- 分类：势力低级生物 / 阴司杂役 / 引魂单位\n- 生态：死亡行政杂役\n- 行为：遇到尸体会先绕行三圈，再用袖口拓印死者姓名。若死者姓名被抹除，它会站在原地重复敲铃，直到鬼箓司派人处理。\n- 可利用：魂灯灰可暂时显影死者脚印，纸骨可写一次性阴箓。\n- 弱点：怕雨水、明火和活人主动赠名；若被写上假官印，会被错误调度。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、纯黑糊成一团、背景抢主体。\n"
+        }
+      },
+      {
+        "name": "黑页书虱",
+        "faction": "黑书会",
+        "threat": "C",
+        "base": [
+          "深黑不可名状",
+          "幽紫王权"
+        ],
+        "ecology": "禁书寄生虫",
+        "visualStyle": "黑底涂鸦档案",
+        "hasImages": false,
+        "filePath": "04_异化生物/黑页书虱.md",
+        "outputs": {
+          "front": "09_素材与图片/ChatGPT批量生成/results/黑页书虱/黑页书虱_正面设定图.png",
+          "card": "09_素材与图片/ChatGPT批量生成/results/黑页书虱/黑页书虱_档案卡.png"
+        },
+        "prompts": {
+          "front": "请直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》势力低级生物「黑页书虱」的正面设定图。\n\n画面：单只生物，正面站姿或正面爬伏姿态，主体居中，完整露出头部、身体、四肢/足/翅/尾等关键结构。背景使用中性浅灰、浅纸色或透明感浅底，不要模仿档案卡背景，不要大面积主题色背景。画面不要标题和大段文字，最多只允许很小的手写标注，不能遮挡主体。\n\n风格：高完成度暗黑奇幻手绘涂鸦设定图，粗粝墨线、刮擦、污渍、手工设定稿质感；不是儿童涂鸦，不要过度写实照片感，不要二次元。\n\n配色：骨白、血红、腐绿、锈黑或幽紫点缀，粗粝喷漆和刮擦；主体亮度要足够，不要黑成一团。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、主体过黑、背景抢主体、多只生物。\n\n生物数据：\n- 名称：黑页书虱\n- 所属势力：黑书会\n- 威胁等级：C\n- 基底色：深黑不可名状 / 幽紫王权\n- 生态定位：禁书寄生虫\n- 一句话简介：寄生在黑皮魔典书脊里的微小齿虫，会把禁句啃进读者血液。\n\n外观设定：\n体型只有米粒大小，常成群栖在黑皮魔典书脊和页缝里，肉眼看像会移动的墨点。 躯体像一枚黑色逗号，头部、胸腹几乎连成一体，边缘有幽紫色微光。 背甲上覆盖不断改写的细字，文字会从左向右爬动，读者越凝视越清晰。 放大后可见口器像微型书页夹，夹缘有细小齿片，可把禁句啃进皮肤。 六足短小透明，足端沾着黑色纸粉；受惊时会把身体压扁成一枚标点符号。 主色为深黑、幽紫和少量旧纸灰，外形要微小、密集、带知识污染感。\n",
+          "card": "请基于上一张「黑页书虱」正面设定图中的同一只生物，直接生成一张图片，不要只回复文字。\n\n生成《黑曜纪元》生物档案卡素材，竖版 9:16。主体形象必须和上一张正面设定图一致，不要重新设计成另一只。\n\n卡片风格：暗黑奇幻手绘涂鸦档案卡，高完成度、粗粝墨线、污渍纸面、手工排版、档案感。整体亮度提高，主体清楚，文字区和插图区分明。\n\n配色：骨白、血红、腐绿、锈黑或幽紫点缀，粗粝喷漆和刮擦；主体亮度要足够，不要黑成一团。\n\n版式：顶部大标题「黑页书虱」，副标题「势力低级生物 / C级」，显示所属势力「黑书会」。中部包含主体小图和 4 到 6 个局部特征小格。底部有属性格。中文尽量大、清晰、高对比；不要小字堆满页面。\n\n局部特征优先画：\n- 禁句入血：咬伤后把一小段咒文植入血液，使目标梦中反复朗读。\n- 书页伪装：在纸张、皮革和影子边缘几乎不可见。\n- 读者标记：能标记“会继续读下去”的人，引来黑书会成员。\n- 可利用素材：黑页齿片可刻写一次性禁句，虫粉能诱导梦中阅读。\n- 弱点：怕空白纸、强制遗忘术和无意义涂改；若书页被完全烧成灰，它们会失去寄主。\n\n底部信息：\n- 分类：势力低级生物 / 禁书寄生虫 / 知识污染媒介\n- 生态：禁书寄生虫\n- 行为：它们安静啃食书页边缘和读者指尖，最喜欢停在被禁止阅读的段落旁。被感染者会在不知情时说出自己从未读过的句子。\n- 可利用：黑页齿片可刻写一次性禁句，虫粉能诱导梦中阅读。\n- 弱点：怕空白纸、强制遗忘术和无意义涂改；若书页被完全烧成灰，它们会失去寄主。\n\n禁止元素：日式武士、和服、鸟居、浮世绘、日式妖怪面具、可爱宠物化、纯黑糊成一团、背景抢主体。\n"
+        }
+      }
+    ]
+  },
+  "report": [
+    {
+      "id": "圣银钉鹿_v001",
+      "creature": "圣银钉鹿",
+      "status": "done",
+      "saved": {
+        "front": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/ChatGPT批量生成/results/圣银钉鹿/圣银钉鹿_正面设定图.png",
+        "card": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/ChatGPT批量生成/results/圣银钉鹿/圣银钉鹿_档案卡.png"
+      },
+      "accepted": {
+        "front": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/圣银钉鹿_正面设定图.png",
+        "card": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/圣银钉鹿_档案卡.png"
+      }
+    },
+    {
+      "id": "炉牙火豚_v001",
+      "creature": "炉牙火豚",
+      "status": "done",
+      "saved": {
+        "front": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/ChatGPT批量生成/results/炉牙火豚/炉牙火豚_正面设定图.png",
+        "card": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/ChatGPT批量生成/results/炉牙火豚/炉牙火豚_档案卡.png"
+      },
+      "accepted": {
+        "front": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/炉牙火豚_正面设定图.png",
+        "card": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/炉牙火豚_档案卡.png"
+      }
+    },
+    {
+      "id": "符芯傀犬_v001",
+      "creature": "符芯傀犬",
+      "status": "done",
+      "saved": {
+        "front": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/ChatGPT批量生成/results/符芯傀犬/符芯傀犬_正面设定图.png",
+        "card": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/ChatGPT批量生成/results/符芯傀犬/符芯傀犬_档案卡.png"
+      },
+      "accepted": {
+        "front": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/符芯傀犬_正面设定图.png",
+        "card": "/Users/chengwen/Documents/黑曜纪元/09_素材与图片/符芯傀犬_档案卡.png"
+      }
+    },
+    {
+      "id": "蒸魂瓶俑_v001",
+      "creature": "蒸魂瓶俑",
+      "status": "failed",
+      "error": "browserType.launchPersistentContext: Timeout 180000ms exceeded.\nCall log:\n\u001b[2m  - <launching> /Users/chengwen/.cloakbrowser/chromium-145.0.7632.109.2/Chromium.app/Contents/MacOS/Chromium --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --disable-infobars --disable-search-engine-choice-screen --disable-sync --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --fingerprint=89545 --fingerprint-platform=macos --user-data-dir=/Users/chengwen/.cloakbrowser-profiles/chatgpt-runs/run-2026-06-05T05-26-44-599Z/worker-1 --remote-debugging-pipe about:blank\u001b[22m\n\u001b[2m  - <launched> pid=66904\u001b[22m\n"
+    },
+    {
+      "id": "钉环祈虫_v001",
+      "creature": "钉环祈虫",
+      "status": "failed",
+      "error": "browserType.launchPersistentContext: Timeout 180000ms exceeded.\nCall log:\n\u001b[2m  - <launching> /Users/chengwen/.cloakbrowser/chromium-145.0.7632.109.2/Chromium.app/Contents/MacOS/Chromium --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --disable-infobars --disable-search-engine-choice-screen --disable-sync --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --fingerprint=52355 --fingerprint-platform=macos --user-data-dir=/Users/chengwen/.cloakbrowser-profiles/chatgpt-runs/run-2026-06-05T05-26-44-599Z/worker-2 --remote-debugging-pipe about:blank\u001b[22m\n\u001b[2m  - <launched> pid=67341\u001b[22m\n"
+    },
+    {
+      "id": "雾鳞环蛇_v001",
+      "creature": "雾鳞环蛇",
+      "status": "failed",
+      "error": "browserType.launchPersistentContext: Timeout 180000ms exceeded.\nCall log:\n\u001b[2m  - <launching> /Users/chengwen/.cloakbrowser/chromium-145.0.7632.109.2/Chromium.app/Contents/MacOS/Chromium --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --disable-infobars --disable-search-engine-choice-screen --disable-sync --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --fingerprint=13047 --fingerprint-platform=macos --user-data-dir=/Users/chengwen/.cloakbrowser-profiles/chatgpt-runs/run-2026-06-05T05-26-44-599Z/worker-3 --remote-debugging-pipe about:blank\u001b[22m\n\u001b[2m  - <launched> pid=68163\u001b[22m\n"
+    },
+    {
+      "id": "魂灯纸吏_v001",
+      "creature": "魂灯纸吏",
+      "status": "failed",
+      "error": "browserType.launchPersistentContext: Timeout 180000ms exceeded.\nCall log:\n\u001b[2m  - <launching> /Users/chengwen/.cloakbrowser/chromium-145.0.7632.109.2/Chromium.app/Contents/MacOS/Chromium --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --disable-infobars --disable-search-engine-choice-screen --disable-sync --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --fingerprint=22451 --fingerprint-platform=macos --user-data-dir=/Users/chengwen/.cloakbrowser-profiles/chatgpt-runs/run-2026-06-05T05-26-44-599Z/worker-1 --remote-debugging-pipe about:blank\u001b[22m\n\u001b[2m  - <launched> pid=80790\u001b[22m\n"
+    },
+    {
+      "id": "黑页书虱_v001",
+      "creature": "黑页书虱",
+      "status": "failed",
+      "error": "browserType.launchPersistentContext: Timeout 180000ms exceeded.\nCall log:\n\u001b[2m  - <launching> /Users/chengwen/.cloakbrowser/chromium-145.0.7632.109.2/Chromium.app/Contents/MacOS/Chromium --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --disable-infobars --disable-search-engine-choice-screen --disable-sync --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --no-sandbox --fingerprint=45266 --fingerprint-platform=macos --user-data-dir=/Users/chengwen/.cloakbrowser-profiles/chatgpt-runs/run-2026-06-05T05-26-44-599Z/worker-2 --remote-debugging-pipe about:blank\u001b[22m\n\u001b[2m  - <launched> pid=80908\u001b[22m\n"
+    }
+  ]
+}
